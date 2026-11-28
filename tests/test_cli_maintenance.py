@@ -114,6 +114,33 @@ def test_check_accepts_authored_toml_without_hiding_tree_drift(
     assert run_cli("check")[0] == 0
 
 
+@pytest.mark.parametrize("eol", [b"\n", b"\r\n"])
+def test_check_accepts_non_utf8_config_comment_and_detects_tree_drift(
+    repo: Repo, eol: bytes
+) -> None:
+    path = stamp(repo, hidden=frozenset({"README.md"}))
+    original = path.read_bytes().replace(b"\r\n", b"\n")
+    config = b'hidden = ["README.md"]\n'
+    assert config in original
+    comment = b"# legacy \xff"
+    original = original.replace(config, comment + b"\n" + config).replace(b"\n", eol)
+    path.write_bytes(original)
+
+    code, out, err = run_cli("check", "README.md")
+    assert code == 0 and "Current:" in out and not err
+    assert path.read_bytes() == original
+
+    repo.write("new.py")
+    repo.add("new.py")
+    code, out, err = run_cli("check", "README.md")
+    assert code == 1 and "new.py" in out and not err
+    assert path.read_bytes() == original
+
+    assert run_cli("update", "README.md")[0] == 0
+    assert comment not in path.read_bytes()
+    assert run_cli("check", "README.md")[0] == 0
+
+
 def test_attribution_survives_check_update_and_print(repo: Repo) -> None:
     path = stamp(repo)
     document, _ = load_document(path)

@@ -56,7 +56,7 @@ class Maintenance:
         )
 
 
-def prepare_maintenance(source: LoadedSource) -> Maintenance:
+def prepare_maintenance(source: LoadedSource, *, check: bool = False) -> Maintenance:
     document, previous = source.document, source.saved
     assert document is not None and previous is not None
     target = capture_snapshot(
@@ -75,5 +75,6 @@ def prepare_maintenance(source: LoadedSource) -> Maintenance:
         previous.path,
         expected=previous,
         repository=source.repository,
+        preserve_config_bytes=check,
     )
     return Maintenance(prepared, unmatched_notes(document.tree, tree))

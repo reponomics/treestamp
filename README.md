@@ -203,11 +203,11 @@ Trailing whitespace in filenames and symlink targets is emitted as visible escap
 
 When a loaded treestamp has notes whose rows disappeared, the terminal and web editors offer to transfer them before ordinary editing. One source stays at the top while you navigate the updated tree: Enter places it, <kbd>s</kbd> skips it, and <kbd>u</kbd> undoes the last decision. Placing a directory also carries annotations at matching relative paths inside it, recursively; unmatched or conflicting descendants remain in the queue. Declining placement or skipping annotations leaves them out of the written tree. Placement is a one-time preparation step; restoring a saved web draft opens the editor directly. The CLI's `check` and `update` commands retain annotations at matching paths with the same entry kind; renamed paths require manual transfer. `update` refuses to write if notes would still be omitted; use `--skip-notes-transfer` only when you explicitly want to leave those notes out. `check` reports the proposed changes and unmatched notes without writing. `treestamp load DOCUMENT --print` extracts the saved treestamp without updating it or checking for note transfer.
 
-treestamp's ability to track changes when updating a document and comparing it to a new checkout depends on preserving the generated tree and configuration between its boundary markers. Manual edits to annotations are supported. Other changes to the tree or configuration should be made through the editor so treestamp can reliably reload the document.
+treestamp's ability to track changes when updating a document and comparing it to a new checkout depends on preserving the generated tree and configuration between its boundary markers. Manual edits to annotations are supported. Use the editor to change the tree or its settings. Hand-editing the generated config block beyond equivalent TOML formatting is unsupported and can make the treestamp invalid. Formatting changes such as rewrapping arrays are accepted when the TOML remains valid and the parsed settings are unchanged.
 
 New output includes a blank line after the start marker, between the configuration comment (when present) and the tree, and before the end marker. `treestamp check` accepts either zero or one blank line at each of these boundaries, independently. The terminal and web editors preserve this spacing when loading and exporting an existing treestamp; writes and `treestamp update` preserve the destination document's spacing and line endings. Newly created documents use the default blank lines. This allows Markdown formatters to adjust these boundaries without making an otherwise current tree fail its check.
 
-Configuration arrays use compact wrapping with an 80-character target: short arrays stay inline, and longer arrays fit several entries per line where possible. Individual entries are never split, so a long path or record may exceed the target. Existing UTF-8 TOML formatting, including comments and multiline arrays, is preserved while the configuration values remain unchanged and does not cause `check` to fail. When those values change, or retained configuration text contains non-UTF-8 bytes, the configuration is regenerated using the default layout; comments within that configuration are not retained. Both editors apply this normalization without changing configuration values or surrounding Markdown bytes. The configuration must still use supported settings and valid values inside the `treestamp:config` comment wrapper.
+Configuration arrays use compact wrapping with an 80-character target: short arrays stay inline, and longer arrays fit several entries per line where possible. Individual entries are never split, so a long path or record may exceed the target. Existing UTF-8 TOML formatting, including comments and multiline arrays, is preserved while the configuration values remain unchanged and does not cause `check` to fail. When those values change, or retained configuration text contains non-UTF-8 bytes, the configuration is regenerated using the default layout; comments within that configuration are not retained. Both editors apply this normalization without changing configuration values or surrounding Markdown bytes. Non-UTF-8 comment bytes alone do not cause `treestamp check` to report a stale tree. The configuration must still use supported settings and valid values inside the `treestamp:config` comment wrapper.
 
 The [document format reference](https://github.com/reponomics/treestamp/blob/main/docs/design.md#document-format) describes the current formatting rules.
 
@@ -223,13 +223,14 @@ hidden = [
     ".github/dependabot.yml", ".github/release-please-config.json",
     ".gitignore", ".nvmrc", ".pre-commit-config.yaml", ".pre-commit-hooks.yaml",
     ".python-version", ".tool-versions", "CHANGELOG.md", "LICENSE", "Makefile",
-    "PRIVACY.md", "README.treestamp.svg", "codecov.yml", "docs/GOVERNANCE.md",
-    "docs/MAINTENANCE.md", "docs/ROADMAP.md", "docs/cli-reference.md",
-    "docs/design.md", "docs/homebrew-tap.md", "docs/security-assessment.md",
-    "docs/special-path-resolution.md", "docs/testing.md", "docs/ui-flow.md",
-    "docs/ui-patterns.md", "docs/ui-review.md", "docs/verifying-releases.md",
-    "osv-scanner.toml", "pyproject.toml", "uv.lock", "vex", "web/Dockerfile",
-    "web/README.md", "web/fly.preview.toml", "web/fly.toml", "web/package.json",
+    "PRIVACY.md", "README.treestamp.svg", "THIRD_PARTY_NOTICES", "codecov.yml",
+    "docs/GOVERNANCE.md", "docs/MAINTENANCE.md", "docs/ROADMAP.md",
+    "docs/cli-reference.md", "docs/design.md", "docs/homebrew-tap.md",
+    "docs/security-assessment.md", "docs/special-path-resolution.md",
+    "docs/testing.md", "docs/ui-flow.md", "docs/ui-patterns.md",
+    "docs/ui-review.md", "docs/verifying-releases.md", "osv-scanner.toml",
+    "pyproject.toml", "uv.lock", "vex", "web/Dockerfile", "web/README.md",
+    "web/fly.preview.toml", "web/fly.toml", "web/package.json",
     "web/pyproject.toml",
 ]
 -->
@@ -250,8 +251,7 @@ hidden = [
 │   ├── src/
 │   │   └── treestamp_web/ (15 files, 2 folders)
 │   └── tests/ (22 files, 3 folders)
-├── README.md
-└── THIRD_PARTY_NOTICES
+└── README.md
 ```
 
 Maintained with [treestamp](https://github.com/reponomics/treestamp)

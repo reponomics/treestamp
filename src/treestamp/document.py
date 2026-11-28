@@ -383,8 +383,10 @@ def _settings_text(document: Document, registered: dict[int, str]) -> str:
     return "".join(row + "\n" for row in rows)
 
 
-def _config_text(payload: str, previous: bytes | None) -> str:
-    """Retain equivalent UTF-8 TOML; otherwise generate portable configuration."""
+def _config_text(
+    payload: str, previous: bytes | None, *, preserve_config_bytes: bool
+) -> str:
+    """Retain equivalent TOML when permitted by the caller."""
     generated = f"{CONFIG_START}\n{payload}-->" if payload else ""
     if previous is None:
         return generated
@@ -396,7 +398,8 @@ def _config_text(payload: str, previous: bytes | None) -> str:
         old_payload, _ = _split_metadata(text)
         if _metadata(old_payload) == _metadata(payload):
             retained = text.partition("\n-->")[0] + "\n-->"
-            retained.encode("utf-8")
+            if not preserve_config_bytes:
+                retained.encode("utf-8")
             return retained
     except (MarkerError, UnicodeEncodeError):
         # Regenerate invalid destination config or non-UTF-8 retained comments.
@@ -432,6 +435,7 @@ def render_interior(
     *,
     spacing: _Spacing | None = None,
     previous: bytes | None = None,
+    preserve_config_bytes: bool = False,
 ) -> str:
     """Render the interior using repository-relative config identities."""
     spacing = spacing or _Spacing()
@@ -440,7 +444,11 @@ def render_interior(
     body, registered = render_tree_with_paths(
         document.tree, document.settings, fenced=True
     )
-    config = _config_text(_settings_text(document, registered), previous)
+    config = _config_text(
+        _settings_text(document, registered),
+        previous,
+        preserve_config_bytes=preserve_config_bytes,
+    )
     gap = "\n" if spacing.after_config else ""
     output = f"{config}\n{gap}{body}" if config else body
     if document.settings.attribution:
@@ -473,13 +481,18 @@ def validate_source_tree(tree: Node, settings: Settings) -> None:
 
 
 def prepare_content(
-    document: Document, root: str, previous: bytes, *, location: str = "<memory>"
+    document: Document,
+    root: str,
+    previous: bytes,
+    *,
+    location: str = "<memory>",
+    preserve_config_bytes: bool = False,
 ) -> bytes:
     """Splice the rendered region into existing bytes, as a write would.
 
     The region keeps the document's line-ending convention and zero or one blank
     line at each block boundary. Bytes outside the marker pair are untouched.
-    This is the check and update comparison.
+    Checks can retain non-UTF-8 bytes in equivalent configuration.
     """
     region = _find_region(previous, location)
     if region is None:
@@ -487,7 +500,11 @@ def prepare_content(
     old_interior = previous[region.start : region.end]
     spacing = _Spacing.from_interior(old_interior)
     interior = render_interior(
-        document, root, spacing=spacing, previous=old_interior
+        document,
+        root,
+        spacing=spacing,
+        previous=old_interior,
+        preserve_config_bytes=preserve_config_bytes,
     ).encode("utf-8", "surrogateescape")
     interior = interior.replace(b"\n", region.eol)
     return previous[: region.start] + interior + previous[region.end :]
@@ -513,6 +530,7 @@ def prepare_write(
     create: bool = False,
     expected: DocumentSnapshot | None = None,
     repository: Path | None = None,
+    preserve_config_bytes: bool = False,
 ) -> PreparedWrite:
     """Prepare complete bytes without loading any discarded destination config."""
     destination = checked_path(destination)
@@ -532,6 +550,7 @@ def prepare_write(
         document.settings.root,
         previous.content,
         location=str(destination),
+        preserve_config_bytes=preserve_config_bytes,
     )
     mode = stat.S_IMODE(destination.stat().st_mode)
     return PreparedWrite(destination, content, previous, False, mode, repository)
