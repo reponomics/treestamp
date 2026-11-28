@@ -280,8 +280,7 @@ The alternate styles below are generated from the same tree and checked for fres
 |   |-- src/
 |   |   `-- treestamp_web/ (15 files, 2 folders)
 |   `-- tests/ (22 files, 3 folders)
-|-- README.md
-`-- THIRD_PARTY_NOTICES
+`-- README.md
 ```
 
 Maintained with [treestamp](https://github.com/reponomics/treestamp)
