@@ -116,11 +116,16 @@ def prepare_artifact_write(
     *,
     expected: DocumentSnapshot | None = None,
     repository: Path | None = None,
+    preserve_config_bytes: bool = False,
 ) -> PreparedWrite:
     """Prepare a source update; cross-container conversion is an export operation."""
     if artifact.format == "markdown":
         return prepare_write(
-            artifact.document, destination, expected=expected, repository=repository
+            artifact.document,
+            destination,
+            expected=expected,
+            repository=repository,
+            preserve_config_bytes=preserve_config_bytes,
         )
     destination = checked_path(destination)
     previous = _read_snapshot(destination)

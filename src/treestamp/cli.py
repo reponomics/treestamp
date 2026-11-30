@@ -152,7 +152,7 @@ def _parser() -> argparse.ArgumentParser:
 
 def _maintain(args: argparse.Namespace) -> int:
     source = read_source(args.document)
-    result = prepare_maintenance(source)
+    result = prepare_maintenance(source, check=args.command == "check")
     assert source.saved is not None
     if result.unmatched:
         if args.command == "update" and not args.skip_notes_transfer:
