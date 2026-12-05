@@ -42,7 +42,7 @@ def test_retired_editor_actions_cannot_replace_the_draft(
             assert not {"N", "l", "n"} & app.screen.active_bindings.keys()
             await press(pilot, "?")
             help_text = app.screen.query_one(TextArea).text
-            assert ("w               " in help_text) is loaded
+            assert "w               " in help_text
             for obsolete in (
                 "N               ",
                 "l               ",

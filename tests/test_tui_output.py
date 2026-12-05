@@ -199,7 +199,7 @@ def test_attribution_toggle_loaded_write_and_print(editor: EditorController) -> 
             assert not app.attribution_widget.display
             await press(pilot, "t")
             assert app.editor.dirty
-            assert "Credit: on" in rendered_text(app.summary_widget)
+            assert "Footer: on" in rendered_text(app.summary_widget)
             assert ATTRIBUTION in app.editor.region_text()
             assert app.attribution_widget.display
             assert "Maintained with treestamp" in rendered_text(app.attribution_widget)

@@ -24,6 +24,7 @@ from treestamp.tui_dialogs import (
     PromptScreen,
 )
 from treestamp.tui_export import SvgExportScreen
+from treestamp.tui_insert import InsertDocumentScreen
 from treestamp.tui_reconcile import PlacementChoiceScreen, ReconcileScreen
 from treestamp.tui_rows import Cursor as Cursor
 from treestamp.tui_rows import row_label as _row_label
@@ -69,7 +70,7 @@ def _toggle_attribution(session: TreeSession) -> str:
 
 
 class TreestampApp(App[bool]):
-    """Edit a TreeSession; Textual widgets never discover or modify project files."""
+    """Edit a TreeSession; File operations are delegated to the controller."""
 
     TITLE = "treestamp"
     BINDINGS: ClassVar[list[BindingType]] = [
@@ -86,7 +87,7 @@ class TreestampApp(App[bool]):
         Binding("a", "annotate", "Note"),
         Binding("c", "counts", "Counts"),
         Binding("s", "style", "Style"),
-        Binding("t", "attribution", "Credit", tooltip="Toggle the attribution trailer"),
+        Binding("t", "attribution", "Footer", tooltip="Toggle the attribution trailer"),
         Binding("v", "preview", "Preview"),
         Binding("y", "copy", "Copy", tooltip="Copy the complete Markdown treestamp"),
         Binding("e", "svg_export", "SVG", tooltip="Save or copy SVG"),
@@ -205,7 +206,7 @@ class TreestampApp(App[bool]):
         self.summary_widget.update(
             f"Counts: {'on' if self.session.show_counts else 'off'} · "
             f"{STYLE_LABELS[self.session.settings.style]} · "
-            f"Credit: {'on' if self.session.settings.attribution else 'off'} · "
+            f"Footer: {'on' if self.session.settings.attribution else 'off'} · "
             f"Hidden: {files + dirs}"
         )
         self._set_status(
@@ -395,8 +396,6 @@ class TreestampApp(App[bool]):
     def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
         if action == "command_palette":
             return len(self.screen_stack) == 1
-        if action == "document_write":
-            return self.editor.state.document_path is not None
         return True
 
     def action_help(self) -> None:
@@ -404,6 +403,11 @@ class TreestampApp(App[bool]):
         if self.editor.state.document_path is not None:
             index = lines.index("OUTPUT") + 1
             lines.insert(index, "w               Write back to the loaded document")
+        else:
+            index = lines.index("OUTPUT") + 1
+            lines.insert(
+                index, "w               Insert into a document at a selected line"
+            )
         self.push_screen(
             PreviewScreen("Keyboard shortcuts", "\n".join(lines), soft_wrap=True)
         )
@@ -431,6 +435,7 @@ class TreestampApp(App[bool]):
     async def action_document_write(self) -> None:
         path = self.editor.state.document_path
         if path is None:
+            self.push_screen(InsertDocumentScreen(self.editor), self._after_insert)
             return
         try:
             destination = str(path.relative_to(self.editor.state.snapshot.repo))
@@ -439,6 +444,9 @@ class TreestampApp(App[bool]):
             self._set_status(f"Write failed: {exc}")
             return
         await self.refresh_tree(message)
+
+    async def _after_insert(self, message: str | None) -> None:
+        await self.refresh_tree(message or "Insertion cancelled; draft retained.")
 
     async def action_quit(self) -> None:
         if self.editor.dirty:

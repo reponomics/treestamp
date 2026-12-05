@@ -145,7 +145,7 @@ def test_dirty_quit_can_cancel_and_revert(editor: EditorController) -> None:
     asyncio.run(journey())
 
 
-def test_new_tree_has_no_write_action_and_keeps_copy_available(
+def test_new_tree_can_cancel_insertion_and_keeps_copy_available(
     editor: EditorController, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from treestamp import tui
@@ -162,14 +162,16 @@ def test_new_tree_has_no_write_action_and_keeps_copy_available(
         app = TreestampApp(editor)
         async with app.run_test() as pilot:
             await press(pilot, "w")
+            assert len(app.screen_stack) == 2
+            await press(pilot, "escape")
             assert len(app.screen_stack) == 1
             assert app.session.state() == before
             assert editor.state.document_path is None
             assert not (editor.state.root / "tree.md").exists()
             assert not (editor.state.root / "README.md").exists()
-            assert "w" not in app.screen.active_bindings
+            assert "w" in app.screen.active_bindings
             await press(pilot, "?")
-            assert "w               " not in app.screen.query_one(TextArea).text
+            assert "w               " in app.screen.query_one(TextArea).text
             await press(pilot, "escape", "y")
             assert sent == [editor.region_text()]
             assert "Copy this note" in sent[0]
@@ -229,7 +231,7 @@ def test_rejected_style_change_preserves_draft_and_controls(
             await press(pilot, "s")
             assert app.session.settings.style == "unicode"
             assert "Unicode" in rendered_text(app.summary_widget)
-            assert "Credit: off" in rendered_text(app.summary_widget)
+            assert "Footer: off" in rendered_text(app.summary_widget)
             assert "draft retained" in rendered_text(app.status_widget)
             assert original() == before
 

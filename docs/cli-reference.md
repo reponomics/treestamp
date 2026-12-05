@@ -32,7 +32,7 @@ treestamp load /path/to/another/checkout/README.md
 
 New treestamps show the selected directory's immediate children, with subdirectories collapsed. Loading updates a draft of the saved tree while retaining its annotations, hidden entries, and expanded directories where possible.
 
-The header shows the repository, tree root, loaded document and its format (or a new treestamp), and the draft's save state. The footer exposes editing, appearance, copy, export, and print actions directly, wrapping into additional rows in narrower terminals; writing appears only for a loaded document. The compact summary shows the number of hidden entries regardless of whether they are revealed for browsing. Ordinary opening messages appear briefly as notifications; empty-tree guidance, SVG warnings, and action errors remain in the status area.
+The header shows the repository, tree root, loaded document and its format (or a new treestamp), and the draft's save state. The footer exposes editing, appearance, copy, export, and print actions directly, wrapping into additional rows in narrower terminals. Write inserts a new tree into a document or updates the loaded document. The compact summary shows the number of hidden entries regardless of whether they are revealed for browsing. Ordinary opening messages appear briefly as notifications; empty-tree guidance, SVG warnings, and action errors remain in the status area.
 
 Press `Ctrl+P` or click the header menu to search editor commands or change the application theme. Changing the application theme only changes the terminal interface. The palette is available in the main editor; finish or cancel an open dialog before using it.
 
@@ -43,7 +43,7 @@ Press `Ctrl+P` or click the header menu to search editor commands or change the 
 | `h`, `H`, `S` | Hide/unhide an entry, reveal hidden entries for browsing, unhide all |
 | `a` | Edit the selected entry's annotation |
 | `c`, `s`, `t` | Toggle counts, cycle Unicode/ASCII style, toggle attribution footer |
-| `w` | Write back to the loaded Markdown or SVG document (loaded sessions only) |
+| `w` | Insert a new treestamp into a document, or write back to the loaded Markdown or SVG document |
 | `e` | Export a separate SVG file or copy SVG source |
 | `v`, `y`, `p` | Preview text, copy Markdown, print Markdown and exit |
 | `?`, `q` / Escape | Help, quit |
@@ -56,7 +56,9 @@ Transferring a directory also carries its pending annotated descendants recursiv
 
 `u` undoes the last decision, including every note carried by a directory transfer. Resolving the queue opens the editor automatically. Escape skips remaining items and starts editing. Transfer is a one-time step for each document load; skipped notes are omitted when writing.
 
-Textual treestamps are exported with Copy Markdown or Print; paste the complete block into your document. Copy includes markers and configuration. Write to document updates the loaded source: it preserves surrounding Markdown prose or replaces the complete SVG from its embedded data. New trees have no source write target. Export SVG (`e`) offers Save SVG, Copy SVG, and Cancel, without adopting the export destination or clearing unsaved changes. The dialog retains the loaded SVG appearance, or uses Adaptive for a new export. Adaptive produces one file for light and dark pages, without inferring a theme from the terminal. It shows a textual notice instead of a graphical preview. A different existing SVG requires replacement confirmation; intervening changes refuse the write. Unwritten changes require confirmation before quitting.
+For a new tree, press `w` to browse repository files or enter a repository-relative document path. Choose an existing UTF-8 text document, then use the arrow keys or mouse in the numbered source view to select a line. Enter or Insert writes the complete Markdown treestamp **before** that line. End of file selects an append position, including for an empty document. Escape returns to the document picker; cancelling leaves both the document and draft unchanged. If the file changes while you are choosing a line, insertion stops; go back and reopen it to retry. After insertion, the document becomes the write target and subsequent `w` presses update its treestamp. Choose an ordinary Markdown location outside code fences; this initial insertion flow does not detect existing treestamps or validate fence placement. SVG insertion is not supported.
+
+Copy Markdown and Print also produce the complete block, including markers and configuration, for manual insertion. Write to document updates the loaded source: it preserves surrounding Markdown prose or replaces the complete SVG from its embedded data. Export SVG (`e`) offers Save SVG, Copy SVG, and Cancel, without adopting the export destination or clearing unsaved changes. The dialog retains the loaded SVG appearance, or uses Adaptive for a new export. Adaptive produces one file for light and dark pages, without inferring a theme from the terminal. It shows a textual notice instead of a graphical preview. A different existing SVG requires replacement confirmation; intervening changes refuse the write. Unwritten changes require confirmation before quitting.
 
 ## Print without opening the editor
 

@@ -93,7 +93,7 @@ Use the editor to expand the important parts of the directory tree, hide the dot
 
 ### 3. Add it to your README
 
-When first writing a treestamp to a document, choose **Copy** in the terminal editor or **Copy Markdown** on the web, then paste the block into your project's Markdown document. treestamp renders directory trees inside a pair of HTML comment boundary markers:
+To insert a new treestamp from the terminal editor, press **w**, choose an existing document, then select a line in its numbered source view and press **Enter**. The block is inserted before that line; **End of file** selects an append position. Subsequent writes update that document. You can also choose **Copy** in the terminal editor or **Copy Markdown** on the web and paste the block manually. treestamp renders directory trees inside a pair of HTML comment boundary markers:
 
 `<!-- treestamp:start -->`
 
@@ -244,8 +244,8 @@ hidden = [
 │   └── planning/ (2 files)
 ├── scripts/ (10 files, 1 folder)  # Installed-package acceptance
 ├── src/
-│   └── treestamp/ (26 files)  # Shared model and terminal editor
-├── tests/ (41 files, 1 folder)  # Contract and integration tests
+│   └── treestamp/ (27 files)  # Shared model and terminal editor
+├── tests/ (42 files, 1 folder)  # Contract and integration tests
 ├── web/  # Hosted editor: a FastAPI adapter over the same package
 │   ├── scripts/ (4 files)
 │   ├── src/
@@ -273,8 +273,8 @@ The alternate styles below are generated from the same tree and checked for fres
 |   `-- planning/ (2 files)
 |-- scripts/ (10 files, 1 folder)  # Installed-package acceptance
 |-- src/
-|   `-- treestamp/ (26 files)  # Shared model and terminal editor
-|-- tests/ (41 files, 1 folder)  # Contract and integration tests
+|   `-- treestamp/ (27 files)  # Shared model and terminal editor
+|-- tests/ (42 files, 1 folder)  # Contract and integration tests
 |-- web/  # Hosted editor: a FastAPI adapter over the same package
 |   |-- scripts/ (4 files)
 |   |-- src/

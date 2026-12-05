@@ -48,8 +48,7 @@ def assert_footer_actions_fit(app: TreestampApp, *, loaded: bool) -> None:
         "q",
         "question_mark",
     }
-    if loaded:
-        expected.add("w")
+    expected.add("w")
     assert {key.key for key in keys} == expected
     for key in keys:
         assert key.region.width > 0
@@ -201,8 +200,8 @@ def test_write_availability_matches_footer_and_palette(
             footer = app.query_one(Footer)
             keys = {key.key for key in footer.query(FooterKey)}
             commands = list(app.get_system_commands(app.screen))
-            assert ("w" in keys) is loaded
-            assert any("Write" in command.title for command in commands) is loaded
+            assert "w" in keys
+            assert any("Write" in command.title for command in commands)
             if loaded:
                 clean_state = rendered_text(app.save_state)
                 await press(pilot, "down", "h")

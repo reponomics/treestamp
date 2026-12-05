@@ -43,7 +43,7 @@ class EditorFooter(Footer):
 
 
 HELP = (
-    "Edit your tree, then copy or print the complete treestamp.",
+    "Edit your tree, then write, copy, or print the complete treestamp.",
     "Stage tree changes before opening with treestamp new or treestamp load.",
     "The captured tree stays fixed for this editing session.",
     "",
@@ -120,7 +120,7 @@ EDITOR_COMMANDS = (
     ),
     (
         "attribution",
-        "Toggle attribution trailer",
+        "Toggle attribution footer",
         "Include or remove Maintained with treestamp",
     ),
     (
@@ -137,7 +137,7 @@ EDITOR_COMMANDS = (
     (
         "document_write",
         "Write to document",
-        "Update the loaded document with the current draft",
+        "Insert a new treestamp or update the loaded document",
     ),
     (
         "print",

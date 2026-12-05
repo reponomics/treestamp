@@ -1,0 +1,199 @@
+"""Choose an existing document and a source line for a new treestamp."""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, ClassVar
+
+from textual.binding import Binding
+from textual.containers import Horizontal, Vertical
+from textual.screen import ModalScreen
+from textual.widgets import Button, DirectoryTree, Input, Static, TextArea
+
+from treestamp.errors import TreestampError
+from treestamp.tui_rows import safe_text
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable
+    from pathlib import Path
+
+    from textual.app import ComposeResult
+    from textual.binding import BindingType
+
+    from treestamp.document import DocumentSnapshot
+    from treestamp.editor import EditorController
+
+
+class DocumentTree(DirectoryTree):
+    """Keep Git's internal database out of the document browser."""
+
+    def filter_paths(self, paths: Iterable[Path]) -> Iterable[Path]:
+        return (path for path in paths if path.name != ".git")
+
+
+class InsertDocumentScreen(ModalScreen[str | None]):
+    """Browse repository files or enter a repository-relative document path."""
+
+    BINDINGS: ClassVar[list[BindingType]] = [Binding("escape", "cancel", "Cancel")]
+    DEFAULT_CSS = """
+    InsertDocumentScreen { align: center middle; }
+    #insert-document-panel { width: 95%; height: 95%; padding: 0 1;
+                             border: round $accent; background: $surface; }
+    #insert-files { height: 1fr; }
+    #insert-document-error { height: auto; color: $warning; display: none; }
+    #insert-document-actions { height: auto; }
+    #insert-document-actions Button { min-width: 10; height: 1; border: none; }
+    """
+
+    def __init__(self, editor: EditorController) -> None:
+        super().__init__()
+        self.editor = editor
+
+    def compose(self) -> ComposeResult:
+        with Vertical(id="insert-document-panel"):
+            yield Static("Insert treestamp · Choose a document", markup=False)
+            yield DocumentTree(self.editor.state.snapshot.repo, id="insert-files")
+            yield Input(placeholder="Document path, e.g. README.md", id="insert-path")
+            yield Static("", markup=False, id="insert-document-error")
+            with Horizontal(id="insert-document-actions"):
+                yield Button("Choose", variant="primary", id="insert-choose")
+                yield Button("Cancel", id="insert-cancel")
+            yield Static("Enter: choose  Tab: path/buttons  Esc: cancel")
+
+    def on_mount(self) -> None:
+        self.query_one(DirectoryTree).focus()
+
+    def on_directory_tree_file_selected(
+        self, event: DirectoryTree.FileSelected
+    ) -> None:
+        event.stop()
+        path = event.path.relative_to(self.editor.state.snapshot.repo)
+        self.query_one(Input).value = str(path)
+        self.choose()
+
+    def on_input_submitted(self, event: Input.Submitted) -> None:
+        event.stop()
+        self.choose()
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        event.stop()
+        if event.button.id == "insert-choose":
+            self.choose()
+        else:
+            self.action_cancel()
+
+    def choose(self) -> None:
+        try:
+            saved = self.editor.insertion_destination(self.query_one(Input).value)
+        except (TreestampError, OSError, ValueError) as exc:
+            error = self.query_one("#insert-document-error", Static)
+            error.update(safe_text(f"Cannot open document: {exc}"))
+            error.display = True
+            return
+        self.query_one("#insert-document-error", Static).display = False
+        self.app.push_screen(InsertLineScreen(self.editor, saved), self.after_line)
+
+    def after_line(self, message: str | None) -> None:
+        if message is not None:
+            self.dismiss(message)
+
+    def action_cancel(self) -> None:
+        self.dismiss(None)
+
+
+class InsertLineScreen(ModalScreen[str | None]):
+    """A read-only source view whose cursor selects the insertion boundary."""
+
+    BINDINGS: ClassVar[list[BindingType]] = [
+        Binding("escape", "back", "Back", priority=True),
+        Binding("enter", "insert", "Insert", priority=True),
+    ]
+    DEFAULT_CSS = """
+    InsertLineScreen { align: center middle; }
+    #insert-line-panel { width: 95%; height: 95%; padding: 0 1;
+                         border: round $accent; background: $surface; }
+    #insert-source { height: 1fr; }
+    #insert-position, #insert-line-error { height: auto; }
+    #insert-position { color: $accent; }
+    #insert-line-error { color: $warning; display: none; }
+    #insert-line-actions { height: auto; }
+    #insert-line-actions Button { min-width: 8; height: 1; border: none; }
+    """
+
+    def __init__(self, editor: EditorController, saved: DocumentSnapshot) -> None:
+        super().__init__()
+        self.editor = editor
+        self.saved = saved
+        text = saved.content.decode("utf-8-sig")
+        self.line_count = len(text.splitlines())
+        # Include a selectable EOF row even when the file has no final newline.
+        self.source = text + ("\n" if text and not text.endswith("\n") else "")
+
+    def compose(self) -> ComposeResult:
+        path = self.saved.path.relative_to(self.editor.state.snapshot.repo)
+        with Vertical(id="insert-line-panel"):
+            yield Static(f"Insert treestamp · {safe_text(str(path))}", markup=False)
+            yield TextArea(
+                self.source,
+                read_only=True,
+                show_line_numbers=True,
+                soft_wrap=False,
+                id="insert-source",
+            )
+            yield Static("", markup=False, id="insert-position")
+            yield Static("", markup=False, id="insert-line-error")
+            with Horizontal(id="insert-line-actions"):
+                yield Button("Insert", variant="primary", id="insert-write")
+                yield Button("End of file", id="insert-end")
+                yield Button("Back", id="insert-back")
+            yield Static("Arrows/click: line  Enter: insert  Esc: back")
+
+    def on_mount(self) -> None:
+        self.query_one(TextArea).focus()
+        self.update_position()
+
+    def on_text_area_selection_changed(self, event: TextArea.SelectionChanged) -> None:
+        self.update_position()
+
+    @property
+    def selected_line(self) -> int:
+        return min(self.query_one(TextArea).cursor_location[0], self.line_count)
+
+    def update_position(self) -> None:
+        line = self.selected_line
+        message = (
+            "Insert at end of file"
+            if line == self.line_count
+            else f"Insert before line {line + 1}"
+        )
+        self.query_one("#insert-position", Static).update(message)
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        event.stop()
+        if event.button.id == "insert-write":
+            self.action_insert()
+        elif event.button.id == "insert-end":
+            area = self.query_one(TextArea)
+            area.move_cursor((self.line_count, 0))
+            area.focus()
+        else:
+            self.action_back()
+
+    def action_insert(self) -> None:
+        try:
+            message = self.editor.insert(self.saved, self.selected_line)
+        except (TreestampError, OSError, ValueError) as exc:
+            error = self.query_one("#insert-line-error", Static)
+            error.update(
+                safe_text(f"Insert failed: {exc}. Go back to reopen the document.")
+            )
+            error.display = True
+            return
+        self.dismiss(message)
+
+    def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
+        if action == "insert":
+            return self.query_one(TextArea).has_focus
+        return True
+
+    def action_back(self) -> None:
+        self.dismiss(None)

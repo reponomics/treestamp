@@ -24,7 +24,9 @@ from treestamp.document import (
     extract_region,
     parse_document,
     prepare_content,
+    prepare_insertion,
     publish_write,
+    read_insertion_document,
     render_region,
     validate_source_tree,
 )
@@ -267,6 +269,30 @@ class EditorController:
         self.state.document_snapshot = result
         self.state.baseline = result
         return f"Wrote treestamped document: {result.path}"
+
+    def insertion_destination(self, path: str) -> DocumentSnapshot:
+        """Read the document the user will browse before choosing a line."""
+        return read_insertion_document(document_path(self.state.snapshot.repo, path))
+
+    def insert(self, previous: DocumentSnapshot, line: int) -> str:
+        """Publish a new Markdown region and adopt its document after success."""
+        repository = self.state.snapshot.repo
+        destination = document_path(repository, previous.path.relative_to(repository))
+        if destination != previous.path:
+            raise MarkerError(
+                "Insertion destination changed; choose the document again"
+            )
+        prepared = prepare_insertion(
+            self.document(), previous, line, repository=repository
+        )
+        result = publish_write(prepared)
+        self._snapshots[result.path] = result
+        self.state.document_path = result.path
+        self.state.document_snapshot = result
+        self.state.baseline = result
+        self.state.source_format = "markdown"
+        self.state.artifact_warnings = ()
+        return f"Inserted treestamp into {result.path.name} at line {line + 1}."
 
     def preview(self) -> str:
         session = self.state.session
