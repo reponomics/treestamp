@@ -583,6 +583,19 @@ def prepare_insertion(
     Preserve surrounding bytes and a UTF-8 BOM. Line selection deliberately does
     not interpret fences or existing treestamp regions.
     """
+    return prepare_text_insertion(
+        render_region(document), previous, line, repository=repository
+    )
+
+
+def prepare_text_insertion(
+    text: str,
+    previous: DocumentSnapshot,
+    line: int,
+    *,
+    repository: Path,
+) -> PreparedWrite:
+    """Prepare a source-line insertion while preserving surrounding bytes."""
     content = previous.content
     bom = b"\xef\xbb\xbf" if content.startswith(b"\xef\xbb\xbf") else b""
     body = content[len(bom) :]
@@ -592,8 +605,7 @@ def prepare_insertion(
     offset = len("".join(lines[:line]).encode("utf-8"))
     prefix, suffix = body[:offset], body[offset:]
     eol = b"\r\n" if b"\r\n" in body else b"\n"
-    region = render_region(document).encode("utf-8", "surrogateescape")
-    region = region.replace(b"\n", eol)
+    region = text.encode("utf-8", "surrogateescape").replace(b"\n", eol)
     separator = eol if prefix and not prefix.endswith(b"\n") else b""
     mode = stat.S_IMODE(previous.path.stat().st_mode)
     return PreparedWrite(

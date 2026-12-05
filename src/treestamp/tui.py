@@ -390,8 +390,8 @@ class TreestampApp(App[bool]):
             SvgExportScreen(self.editor, self._copy_text), self._after_export
         )
 
-    def _after_export(self, message: str | None) -> None:
-        self._set_status(message or "SVG export cancelled; draft retained.")
+    async def _after_export(self, message: str | None) -> None:
+        await self.refresh_tree(message or "SVG export cancelled; draft retained.")
 
     def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
         if action == "command_palette":

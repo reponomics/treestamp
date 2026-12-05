@@ -70,7 +70,7 @@ HELP = (
     "OUTPUT",
     "v               Preview the printed tree",
     "y               Copy the complete Markdown treestamp",
-    "e               Export SVG to a file or clipboard",
+    "e               Save SVG, insert an image link, or copy SVG",
     "p               Print the complete treestamp and exit",
     "",
     "?               Show this help",
@@ -133,7 +133,7 @@ EDITOR_COMMANDS = (
         "Copy Markdown treestamp",
         "Copy the complete block, including its markers",
     ),
-    ("svg_export", "Export SVG", "Save or copy a separate SVG artifact"),
+    ("svg_export", "Export SVG", "Save SVG, insert its image link, or copy SVG source"),
     (
         "document_write",
         "Write to document",

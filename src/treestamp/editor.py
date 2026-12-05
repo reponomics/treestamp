@@ -294,6 +294,15 @@ class EditorController:
         self.state.artifact_warnings = ()
         return f"Inserted treestamp into {result.path.name} at line {line + 1}."
 
+    def accept_svg_save(self, saved: DocumentSnapshot) -> None:
+        """Use a published SVG as the write target, retaining the captured tree."""
+        self._snapshots[saved.path] = saved
+        self.state.document_path = saved.path
+        self.state.document_snapshot = saved
+        self.state.baseline = saved
+        self.state.source_format = "svg"
+        self.state.artifact_warnings = ()
+
     def preview(self) -> str:
         session = self.state.session
         tree = render_tree(session.printed_tree(), session.settings)

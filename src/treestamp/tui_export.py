@@ -1,4 +1,4 @@
-"""Save standalone SVG copies without adopting a destination as the source."""
+"""Save SVG copies or create an SVG write target and insert its image link."""
 
 from __future__ import annotations
 
@@ -14,7 +14,9 @@ from treestamp.artifacts import capture_export_destination, is_source_destinatio
 from treestamp.document import publish_write
 from treestamp.errors import TreestampError
 from treestamp.gitio import document_path
+from treestamp.svg_insertion import SvgInsertion
 from treestamp.tui_dialogs import ConfirmScreen
+from treestamp.tui_insert import InsertDocumentScreen
 from treestamp.tui_rows import safe_text
 
 if TYPE_CHECKING:
@@ -34,13 +36,14 @@ class SvgExportScreen(ModalScreen[str | None]):
     DEFAULT_CSS = """
     SvgExportScreen { align: center middle; }
     #svg-export-panel { width: 90%; max-width: 90; height: auto; max-height: 95%;
-                        overflow-y: auto; padding: 1 2; border: round $accent;
+                        overflow-y: auto; padding: 0 1; border: round $accent;
                         background: $surface; }
-    #svg-export-panel Static { height: auto; margin-bottom: 1; }
+    #svg-export-panel Static { height: auto; }
     #svg-export-path { margin-bottom: 1; }
     #svg-export-actions { height: auto; }
-    #svg-export-actions Button { min-width: 10; width: 1fr; }
-    #svg-export-error { color: $warning; }
+    #svg-export-actions Button { min-width: 10; width: 1fr; height: 1; border: none; }
+    #svg-export-error { color: $warning; display: none; }
+    #svg-export-insert { width: 1fr; height: 1; border: none; margin-bottom: 1; }
     """
 
     def __init__(
@@ -64,14 +67,11 @@ class SvgExportScreen(ModalScreen[str | None]):
             theme = appearance.theme.title()
             yield Static(f"Export SVG — {theme}, {appearance.style}", markup=False)
             yield Static(
-                "Graphical preview is unavailable here. "
-                "View the saved SVG in a browser. "
-                "Add its README image reference manually.",
+                "View the saved SVG in a browser.",
                 markup=False,
             )
             yield Static(
-                "Save a separate .svg file in this repository. "
-                "Use Write to document to update the loaded source.",
+                "Save & insert link creates a new SVG and links it from a document.",
                 markup=False,
             )
             yield Input(
@@ -80,6 +80,9 @@ class SvgExportScreen(ModalScreen[str | None]):
                 id="svg-export-path",
             )
             yield Static("", markup=False, id="svg-export-error")
+            yield Button(
+                "Save SVG & insert link", variant="primary", id="svg-export-insert"
+            )
             with Horizontal(id="svg-export-actions"):
                 yield Button("Save SVG", variant="primary", id="svg-export-save")
                 yield Button("Copy SVG", id="svg-export-copy")
@@ -89,7 +92,9 @@ class SvgExportScreen(ModalScreen[str | None]):
         self.query_one(Input).focus()
 
     def show_error(self, message: str) -> None:
-        self.query_one("#svg-export-error", Static).update(safe_text(message))
+        error = self.query_one("#svg-export-error", Static)
+        error.update(safe_text(message))
+        error.display = True
 
     def on_input_submitted(self, event: Input.Submitted) -> None:
         event.stop()
@@ -99,10 +104,33 @@ class SvgExportScreen(ModalScreen[str | None]):
         event.stop()
         if event.button.id == "svg-export-save":
             self.save()
+        elif event.button.id == "svg-export-insert":
+            self.insert_link()
         elif event.button.id == "svg-export-copy":
             self.copy()
         else:
             self.action_cancel()
+
+    def insert_link(self) -> None:
+        try:
+            operation = SvgInsertion(self.editor, self.query_one(Input).value)
+        except (TreestampError, OSError, ValueError) as exc:
+            self.show_error(f"Cannot save SVG: {exc}")
+            return
+        self.app.push_screen(
+            InsertDocumentScreen(
+                self.editor,
+                insert=operation.insert,
+                title="Insert SVG image",
+                preview=operation.image_link,
+            ),
+            partial(self.after_insert, operation),
+        )
+
+    def after_insert(self, operation: SvgInsertion, message: str | None) -> None:
+        result = message or operation.cancelled_message()
+        if result is not None:
+            self.dismiss(result)
 
     def save(self) -> None:
         path = self.query_one(Input).value

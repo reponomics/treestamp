@@ -13,7 +13,7 @@ from treestamp.errors import TreestampError
 from treestamp.tui_rows import safe_text
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Callable, Iterable
     from pathlib import Path
 
     from textual.app import ComposeResult
@@ -44,13 +44,23 @@ class InsertDocumentScreen(ModalScreen[str | None]):
     #insert-document-actions Button { min-width: 10; height: 1; border: none; }
     """
 
-    def __init__(self, editor: EditorController) -> None:
+    def __init__(
+        self,
+        editor: EditorController,
+        *,
+        insert: Callable[[DocumentSnapshot, int], str] | None = None,
+        title: str = "Insert treestamp",
+        preview: Callable[[DocumentSnapshot], str] | None = None,
+    ) -> None:
         super().__init__()
         self.editor = editor
+        self.insert = insert or editor.insert
+        self.title_text = title
+        self.preview = preview
 
     def compose(self) -> ComposeResult:
         with Vertical(id="insert-document-panel"):
-            yield Static("Insert treestamp · Choose a document", markup=False)
+            yield Static(f"{self.title_text} · Choose a document", markup=False)
             yield DocumentTree(self.editor.state.snapshot.repo, id="insert-files")
             yield Input(placeholder="Document path, e.g. README.md", id="insert-path")
             yield Static("", markup=False, id="insert-document-error")
@@ -90,7 +100,16 @@ class InsertDocumentScreen(ModalScreen[str | None]):
             error.display = True
             return
         self.query_one("#insert-document-error", Static).display = False
-        self.app.push_screen(InsertLineScreen(self.editor, saved), self.after_line)
+        self.app.push_screen(
+            InsertLineScreen(
+                self.editor,
+                saved,
+                insert=self.insert,
+                title=self.title_text,
+                preview=self.preview,
+            ),
+            self.after_line,
+        )
 
     def after_line(self, message: str | None) -> None:
         if message is not None:
@@ -119,9 +138,20 @@ class InsertLineScreen(ModalScreen[str | None]):
     #insert-line-actions Button { min-width: 8; height: 1; border: none; }
     """
 
-    def __init__(self, editor: EditorController, saved: DocumentSnapshot) -> None:
+    def __init__(
+        self,
+        editor: EditorController,
+        saved: DocumentSnapshot,
+        *,
+        insert: Callable[[DocumentSnapshot, int], str] | None = None,
+        title: str = "Insert treestamp",
+        preview: Callable[[DocumentSnapshot], str] | None = None,
+    ) -> None:
         super().__init__()
         self.editor = editor
+        self.insert = insert or editor.insert
+        self.title_text = title
+        self.preview = preview
         self.saved = saved
         text = saved.content.decode("utf-8-sig")
         self.line_count = len(text.splitlines())
@@ -131,7 +161,13 @@ class InsertLineScreen(ModalScreen[str | None]):
     def compose(self) -> ComposeResult:
         path = self.saved.path.relative_to(self.editor.state.snapshot.repo)
         with Vertical(id="insert-line-panel"):
-            yield Static(f"Insert treestamp · {safe_text(str(path))}", markup=False)
+            yield Static(f"{self.title_text} · {safe_text(str(path))}", markup=False)
+            if self.preview is not None:
+                yield Static(
+                    safe_text(self.preview(self.saved)),
+                    markup=False,
+                    id="insert-preview",
+                )
             yield TextArea(
                 self.source,
                 read_only=True,
@@ -142,7 +178,11 @@ class InsertLineScreen(ModalScreen[str | None]):
             yield Static("", markup=False, id="insert-position")
             yield Static("", markup=False, id="insert-line-error")
             with Horizontal(id="insert-line-actions"):
-                yield Button("Insert", variant="primary", id="insert-write")
+                yield Button(
+                    "Save & insert" if self.preview else "Insert",
+                    variant="primary",
+                    id="insert-write",
+                )
                 yield Button("End of file", id="insert-end")
                 yield Button("Back", id="insert-back")
             yield Static("Arrows/click: line  Enter: insert  Esc: back")
@@ -180,7 +220,7 @@ class InsertLineScreen(ModalScreen[str | None]):
 
     def action_insert(self) -> None:
         try:
-            message = self.editor.insert(self.saved, self.selected_line)
+            message = self.insert(self.saved, self.selected_line)
         except (TreestampError, OSError, ValueError) as exc:
             error = self.query_one("#insert-line-error", Static)
             error.update(

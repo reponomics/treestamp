@@ -122,7 +122,7 @@ Paste the whole block, including the markers, anywhere in your project's documen
 
 #### SVG instead of a text block
 
-You can export the treestamp in SVG format, and retain its structure for future editing. In the web editor, select the SVG output format. In the terminal, press `e` to save or copy SVG; `w` updates a loaded SVG in-place. SVG exports default to **Adaptive** appearance: one transparent image switches between black and white ink to match the embedding page’s light or dark color scheme. Fixed Light and Dark outputs are also available. The image carries an editable treestamp in its metadata, so it can be loaded again. Save it to a file in your repository, then add a link to it using Markdown image syntax. See [SVG export](https://github.com/reponomics/treestamp/blob/main/docs/cli-reference.md#svg-export) for the CLI and file-safety rules.
+You can export the treestamp in SVG format, and retain its structure for future editing. In the web editor, select the SVG output format. In the terminal, press `e` and choose **Save SVG & insert link** to select a new SVG path, then a document and insertion line. Subsequent `w` presses update the saved SVG. Save SVG and Copy SVG are also available. Nothing is staged, and the session keeps its captured tree. After staging files yourself, exit and load the SVG again to reconcile it with the new index. SVG exports default to **Adaptive** appearance: one transparent image switches between black and white ink to match the embedding page’s light or dark color scheme. Fixed Light and Dark outputs are also available. The image carries an editable treestamp in its metadata, so it can be loaded again. For exports without automatic insertion, save the file in your repository and add a Markdown image link manually. See [SVG export](https://github.com/reponomics/treestamp/blob/main/docs/cli-reference.md#svg-export) for the CLI and file-safety rules.
 
 #### The config block
 
@@ -244,8 +244,8 @@ hidden = [
 │   └── planning/ (2 files)
 ├── scripts/ (10 files, 1 folder)  # Installed-package acceptance
 ├── src/
-│   └── treestamp/ (27 files)  # Shared model and terminal editor
-├── tests/ (42 files, 1 folder)  # Contract and integration tests
+│   └── treestamp/ (28 files)  # Shared model and terminal editor
+├── tests/ (43 files, 1 folder)  # Contract and integration tests
 ├── web/  # Hosted editor: a FastAPI adapter over the same package
 │   ├── scripts/ (4 files)
 │   ├── src/
@@ -273,8 +273,8 @@ The alternate styles below are generated from the same tree and checked for fres
 |   `-- planning/ (2 files)
 |-- scripts/ (10 files, 1 folder)  # Installed-package acceptance
 |-- src/
-|   `-- treestamp/ (27 files)  # Shared model and terminal editor
-|-- tests/ (42 files, 1 folder)  # Contract and integration tests
+|   `-- treestamp/ (28 files)  # Shared model and terminal editor
+|-- tests/ (43 files, 1 folder)  # Contract and integration tests
 |-- web/  # Hosted editor: a FastAPI adapter over the same package
 |   |-- scripts/ (4 files)
 |   |-- src/

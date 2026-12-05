@@ -44,7 +44,7 @@ Press `Ctrl+P` or click the header menu to search editor commands or change the 
 | `a` | Edit the selected entry's annotation |
 | `c`, `s`, `t` | Toggle counts, cycle Unicode/ASCII style, toggle attribution footer |
 | `w` | Insert a new treestamp into a document, or write back to the loaded Markdown or SVG document |
-| `e` | Export a separate SVG file or copy SVG source |
+| `e` | Save SVG, save SVG and insert its image link, or copy SVG source |
 | `v`, `y`, `p` | Preview text, copy Markdown, print Markdown and exit |
 | `?`, `q` / Escape | Help, quit |
 
@@ -56,9 +56,15 @@ Transferring a directory also carries its pending annotated descendants recursiv
 
 `u` undoes the last decision, including every note carried by a directory transfer. Resolving the queue opens the editor automatically. Escape skips remaining items and starts editing. Transfer is a one-time step for each document load; skipped notes are omitted when writing.
 
-For a new tree, press `w` to browse repository files or enter a repository-relative document path. Choose an existing UTF-8 text document, then use the arrow keys or mouse in the numbered source view to select a line. Enter or Insert writes the complete Markdown treestamp **before** that line. End of file selects an append position, including for an empty document. Escape returns to the document picker; cancelling leaves both the document and draft unchanged. If the file changes while you are choosing a line, insertion stops; go back and reopen it to retry. After insertion, the document becomes the write target and subsequent `w` presses update its treestamp. Choose an ordinary Markdown location outside code fences; this initial insertion flow does not detect existing treestamps or validate fence placement. SVG insertion is not supported.
+For a new tree, press `w` to browse repository files or enter a repository-relative document path. Choose an existing UTF-8 text document, then use the arrow keys or mouse in the numbered source view to select a line. Enter or Insert writes the complete Markdown treestamp **before** that line. End of file selects an append position, including for an empty document. Escape returns to the document picker; cancelling leaves both the document and draft unchanged. If the file changes while you are choosing a line, insertion stops; go back and reopen it to retry. After insertion, the document becomes the write target and subsequent `w` presses update its treestamp. Choose an ordinary Markdown location outside code fences; this initial insertion flow does not detect existing treestamps or validate fence placement. SVG files are not valid destination documents for Markdown insertion.
 
-Copy Markdown and Print also produce the complete block, including markers and configuration, for manual insertion. Write to document updates the loaded source: it preserves surrounding Markdown prose or replaces the complete SVG from its embedded data. Export SVG (`e`) offers Save SVG, Copy SVG, and Cancel, without adopting the export destination or clearing unsaved changes. The dialog retains the loaded SVG appearance, or uses Adaptive for a new export. Adaptive produces one file for light and dark pages, without inferring a theme from the terminal. It shows a textual notice instead of a graphical preview. A different existing SVG requires replacement confirmation; intervening changes refuse the write. Unwritten changes require confirmation before quitting.
+Copy Markdown and Print also produce the complete block, including markers and configuration, for manual insertion. Write to document updates the loaded source: it preserves surrounding Markdown prose or replaces the complete SVG from its embedded data. Export SVG (`e`) offers Save SVG, Save SVG & insert link, Copy SVG, and Cancel. Save SVG and Copy SVG preserve the current write target and dirty state. The dialog retains the loaded SVG appearance, or uses Adaptive for a new export. Adaptive produces one file for light and dark pages, without inferring a theme from the terminal. It shows a textual notice instead of a graphical preview. For Save SVG, a different existing SVG requires replacement confirmation; intervening changes refuse the write. Unwritten changes require confirmation before quitting.
+
+Choose **Save SVG & insert link** to create a new `.svg` file in an existing directory within the repository, select an existing Markdown document, and choose an insertion line. The line picker shows the document-relative image reference, with special URL characters escaped. **Save & insert** writes the SVG first, then inserts the image link before the selected line (or at end of file). A successful SVG save makes it the session's write target; subsequent `w` presses update the SVG without inserting another link. Loaded SVG appearance is retained.
+
+This flow does not stage files, refresh the captured tree, or exit the editor. The new SVG is not added to the session's tree or counts. Stage the files yourself when ready; exit and use `treestamp load PATH.svg` to reconcile against the staged index. There is no in-session Reload or Reopen command.
+
+Cancelling before saving changes neither file. If the SVG is saved but the document write fails, the SVG remains saved and becomes the write target. The error identifies the partial result; return to the picker to reread the document and retry inserting the link, or cancel and add the link manually. Retrying does not rewrite the saved SVG and refuses a changed SVG. These are two individually guarded writes, not an atomic transaction across both files.
 
 ## Print without opening the editor
 
@@ -88,13 +94,13 @@ treestamp update assets/treestamp.svg
 
 `export` loads and reconciles the source against the staged index, then produces a separate artifact. With no `--load`, it uses cwd’s README when available, otherwise a new tree rooted at cwd. Choose `--stdout` explicitly, or use `--output` with a repository-relative `.svg` path whose parent already exists. Existing destinations require `--replace`; the loaded source is never a valid export destination. Use `update` or TUI Write for that. `--theme` selects `adaptive`, `light`, or `dark`. Adaptive embeds both ink colors in one transparent SVG and selects them with an internal `prefers-color-scheme` media query. Without `--theme`, loaded SVG appearance is retained and other inputs use Adaptive. Markdown export supports stdout only, for manual insertion into a document. Exporting does not alter the loaded source. If refreshing would omit unmatched notes, export stops before producing output. Use `treestamp load DOCUMENT` to transfer notes and write the result first, or explicitly omit them with `treestamp update DOCUMENT --skip-notes-transfer` before exporting.
 
-Save the SVG in the repository and add its README reference manually:
+For command-line exports, save the SVG in the repository and add its README reference manually, or use the terminal editor’s Save SVG & insert link flow:
 
 ```markdown
 ![Repository tree](assets/treestamp.svg)
 ```
 
-Treestamp does not follow, create, or update that reference. SVG source contains a complete textual treestamp in metadata and can be loaded again. Its drawing is regenerated from that metadata: manual visual edits, an unsupported visual style fallback, or a new renderer can make `check` report a change before editing. Updating replaces the drawing; a subsequent check with the same renderer is clean.
+The CLI export command does not insert that reference. The terminal insertion flow creates it once; subsequent SVG writes do not follow or update the reference. SVG source contains a complete textual treestamp in metadata and can be loaded again. Its drawing is regenerated from that metadata: manual visual edits, an unsupported visual style fallback, or a new renderer can make `check` report a change before editing. Updating replaces the drawing; a subsequent check with the same renderer is clean.
 
 ## Check and update
 
