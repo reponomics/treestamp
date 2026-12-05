@@ -16,6 +16,11 @@ from textual.widgets import Header, Label, ListItem, ListView, Static
 
 from treestamp.document import ATTRIBUTION_URL
 from treestamp.errors import MarkerError, TreestampError
+from treestamp.git_status import (
+    STRUCTURAL_CHANGES_NOTICE,
+    UNTRACKED_DOCUMENT_NOTICE,
+    repository_status,
+)
 from treestamp.model import TEXT_STYLES
 from treestamp.tui_chrome import EDITOR_COMMANDS, HELP, EditorFooter
 from treestamp.tui_dialogs import (
@@ -134,6 +139,7 @@ class TreestampApp(App[bool]):
         self.document_controls = Static("", markup=False, id="document")
         self.save_state = Static("", markup=False, id="save-state")
         self._rebuilding = False
+        self._notified_untracked: set[str] = set()
 
     def compose(self) -> ComposeResult:
         yield Header(id="title", icon="≡")
@@ -160,7 +166,29 @@ class TreestampApp(App[bool]):
             self.notify(_safe_text(status), timeout=4)
             status = ""
         await self.refresh_tree(status)
+        self._notify_repository_state(include_tree=True)
         self._offer_placement()
+
+    def _notify_repository_state(self, *, include_tree: bool = False) -> None:
+        repository = self.editor.state.snapshot.repo
+        try:
+            status = repository_status(repository)
+        except (TreestampError, OSError) as exc:
+            self.notify(_safe_text(f"Cannot inspect Git status: {exc}"), timeout=8)
+            return
+        if include_tree and status.has_unstaged_structure(self.session.settings.root):
+            self.notify(STRUCTURAL_CHANGES_NOTICE, title="Staged tree", timeout=10)
+        path = self.editor.state.document_path
+        if path is None:
+            return
+        relative = path.relative_to(repository).as_posix()
+        if relative in status.tracked:
+            self._notified_untracked.discard(relative)
+        elif relative not in self._notified_untracked:
+            self.notify(
+                UNTRACKED_DOCUMENT_NOTICE, title=_safe_text(relative), timeout=10
+            )
+            self._notified_untracked.add(relative)
 
     def _set_status(self, text: str) -> None:
         self.status_widget.update(_safe_text(text))
@@ -392,6 +420,7 @@ class TreestampApp(App[bool]):
 
     async def _after_export(self, message: str | None) -> None:
         await self.refresh_tree(message or "SVG export cancelled; draft retained.")
+        self._notify_repository_state()
 
     def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
         if action == "command_palette":
@@ -444,9 +473,11 @@ class TreestampApp(App[bool]):
             self._set_status(f"Write failed: {exc}")
             return
         await self.refresh_tree(message)
+        self._notify_repository_state()
 
     async def _after_insert(self, message: str | None) -> None:
         await self.refresh_tree(message or "Insertion cancelled; draft retained.")
+        self._notify_repository_state()
 
     async def action_quit(self) -> None:
         if self.editor.dirty:

@@ -13,6 +13,7 @@ from textual.widgets import Button, Input, Static
 from treestamp.artifacts import capture_export_destination, is_source_destination
 from treestamp.document import publish_write
 from treestamp.errors import TreestampError
+from treestamp.git_status import UNTRACKED_DOCUMENT_NOTICE, repository_status
 from treestamp.gitio import document_path
 from treestamp.svg_insertion import SvgInsertion
 from treestamp.tui_dialogs import ConfirmScreen
@@ -168,6 +169,15 @@ class SvgExportScreen(ModalScreen[str | None]):
         except (TreestampError, OSError, ValueError) as exc:
             self.show_error(f"Cannot save SVG: {exc}")
             return
+        try:
+            repository = self.editor.state.snapshot.repo
+            relative = saved.path.relative_to(repository).as_posix()
+            if relative not in repository_status(repository).tracked:
+                self.notify(
+                    UNTRACKED_DOCUMENT_NOTICE, title=safe_text(relative), timeout=10
+                )
+        except (TreestampError, OSError) as exc:
+            self.notify(safe_text(f"Cannot inspect Git status: {exc}"), timeout=8)
         self.dismiss(
             f"Saved SVG: {saved.path}. Add the README image reference manually."
         )

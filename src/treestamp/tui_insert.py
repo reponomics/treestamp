@@ -10,6 +10,7 @@ from textual.screen import ModalScreen
 from textual.widgets import Button, DirectoryTree, Input, Static, TextArea
 
 from treestamp.errors import TreestampError
+from treestamp.git_status import UNTRACKED_DOCUMENT_NOTICE, repository_status
 from treestamp.tui_rows import safe_text
 
 if TYPE_CHECKING:
@@ -24,10 +25,20 @@ if TYPE_CHECKING:
 
 
 class DocumentTree(DirectoryTree):
-    """Keep Git's internal database out of the document browser."""
+    """Browse indexed and non-ignored untracked files and their ancestors."""
+
+    def __init__(self, root: Path, visible: frozenset[str]) -> None:
+        super().__init__(root, id="insert-files")
+        self.repository = root
+        self.allowed_paths = visible
 
     def filter_paths(self, paths: Iterable[Path]) -> Iterable[Path]:
-        return (path for path in paths if path.name != ".git")
+        return (
+            path
+            for path in paths
+            if path.name != ".git"
+            and path.relative_to(self.repository).as_posix() in self.allowed_paths
+        )
 
 
 class InsertDocumentScreen(ModalScreen[str | None]):
@@ -57,11 +68,22 @@ class InsertDocumentScreen(ModalScreen[str | None]):
         self.insert = insert or editor.insert
         self.title_text = title
         self.preview = preview
+        self.git_error = ""
+        self.repository_status = None
+        try:
+            self.repository_status = repository_status(editor.state.snapshot.repo)
+        except (TreestampError, OSError) as exc:
+            self.git_error = f"Cannot read Git file visibility: {exc}"
 
     def compose(self) -> ComposeResult:
         with Vertical(id="insert-document-panel"):
             yield Static(f"{self.title_text} · Choose a document", markup=False)
-            yield DocumentTree(self.editor.state.snapshot.repo, id="insert-files")
+            yield DocumentTree(
+                self.editor.state.snapshot.repo,
+                self.repository_status.visible_paths()
+                if self.repository_status
+                else frozenset(),
+            )
             yield Input(placeholder="Document path, e.g. README.md", id="insert-path")
             yield Static("", markup=False, id="insert-document-error")
             with Horizontal(id="insert-document-actions"):
@@ -71,6 +93,10 @@ class InsertDocumentScreen(ModalScreen[str | None]):
 
     def on_mount(self) -> None:
         self.query_one(DirectoryTree).focus()
+        if self.git_error:
+            error = self.query_one("#insert-document-error", Static)
+            error.update(safe_text(self.git_error))
+            error.display = True
 
     def on_directory_tree_file_selected(
         self, event: DirectoryTree.FileSelected
@@ -107,6 +133,13 @@ class InsertDocumentScreen(ModalScreen[str | None]):
                 insert=self.insert,
                 title=self.title_text,
                 preview=self.preview,
+                untracked=(
+                    self.repository_status is not None
+                    and saved.path.relative_to(
+                        self.editor.state.snapshot.repo
+                    ).as_posix()
+                    not in self.repository_status.tracked
+                ),
             ),
             self.after_line,
         )
@@ -146,6 +179,7 @@ class InsertLineScreen(ModalScreen[str | None]):
         insert: Callable[[DocumentSnapshot, int], str] | None = None,
         title: str = "Insert treestamp",
         preview: Callable[[DocumentSnapshot], str] | None = None,
+        untracked: bool = False,
     ) -> None:
         super().__init__()
         self.editor = editor
@@ -153,6 +187,7 @@ class InsertLineScreen(ModalScreen[str | None]):
         self.title_text = title
         self.preview = preview
         self.saved = saved
+        self.untracked = untracked
         text = saved.content.decode("utf-8-sig")
         self.line_count = len(text.splitlines())
         # Include a selectable EOF row even when the file has no final newline.
@@ -162,6 +197,12 @@ class InsertLineScreen(ModalScreen[str | None]):
         path = self.saved.path.relative_to(self.editor.state.snapshot.repo)
         with Vertical(id="insert-line-panel"):
             yield Static(f"{self.title_text} · {safe_text(str(path))}", markup=False)
+            if self.untracked:
+                yield Static(
+                    UNTRACKED_DOCUMENT_NOTICE,
+                    markup=False,
+                    id="insert-tracking-notice",
+                )
             if self.preview is not None:
                 yield Static(
                     safe_text(self.preview(self.saved)),

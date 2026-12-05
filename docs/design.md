@@ -48,6 +48,7 @@ The core modules are organized as follows:
 | `codec.py` | Renders and parses tree rows, and checks that parsing the output reproduces the authored tree |
 | `maintenance.py` | Updates a printed tree against a newer snapshot, preserving curation at matching paths and entry kinds |
 | `document.py` | Textual managed regions and shared atomic publication |
+| `git_status.py` | Read-only Git visibility and unstaged structural differences for the terminal UI |
 | `artifacts.py` | Container dispatch, source comparison/writing, and separate SVG export destinations |
 | `svg_insertion.py` | New SVG publication and document-relative image insertion, with partial-save recovery |
 | `svg_metadata.py` | Bounded XML metadata and complete base64 textual payload |
@@ -61,6 +62,8 @@ Local source acquisition captures an immutable Git index snapshot. The editor de
 Document reads locate a Markdown marked region or SVG metadata payload and validate its tree and metadata. Loading into an editor applies automatic maintenance against the snapshot and retains unmatched notes for explicit transfer decisions. Extraction reads the stored region without acquiring a source snapshot. The [CLI reference](cli-reference.md) defines how commands choose these operations and handle unmatched notes.
 
 Writes render a replacement region while preserving surrounding bytes and supported document formatting. Preparation records the destination's content; publication refuses the write if that content has changed. A temporary file in the same directory replaces the destination atomically. The terminal editor updates its loaded document, or inserts a new Markdown treestamp into a selected existing text document at a selected source line. Insertion captures the document before line selection and uses the same conflict-checked publication path; only a successful write adopts the destination. Draft edits remain in memory until exported or written.
+
+Document discovery uses existing filesystem entries intersected with Git's indexed paths and non-ignored untracked paths, including ancestors needed to reach tracked exceptions to ignore rules. Discovery does not define load/write permission: explicit repository-owned untracked or ignored documents remain valid inputs and destinations. Informational terminal notices distinguish untracked artifacts from unstaged structural differences under the selected tree root. These read-only Git queries do not change the index or the session snapshot. Missing working files remain part of the index-derived tree but cannot serve as existing document destinations.
 
 Clipboard output uses a native clipboard command from `PATH`, falling back to terminal OSC 52.
 

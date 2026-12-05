@@ -1,0 +1,276 @@
+"""Untracked artifacts can be selected, saved and loaded with informative notices."""
+
+from __future__ import annotations
+
+import asyncio
+
+import pytest
+from textual.widgets import DirectoryTree, Input, Static
+
+from treestamp.cli_inputs import read_source
+from treestamp.document import write_document
+from treestamp.editor import EditorController
+from treestamp.errors import GitEnvironmentError, MarkerError
+from treestamp.git_status import STRUCTURAL_CHANGES_NOTICE, UNTRACKED_DOCUMENT_NOTICE
+from treestamp.gitio import capture_snapshot
+from treestamp.model import Settings
+from treestamp.tui import TreestampApp
+from treestamp.tui_insert import InsertLineScreen
+
+from .conftest import Repo
+from .test_editor import make_editor
+from .tui_support import press, rendered_text
+
+
+@pytest.fixture
+def editor(repo: Repo) -> EditorController:
+    return make_editor(repo)
+
+
+@pytest.mark.parametrize("format", ["markdown", "svg"])
+def test_untracked_artifact_loads_and_writes_with_notice(
+    repo: Repo, editor: EditorController, format: str
+) -> None:
+    filename = "draft.svg" if format == "svg" else "draft.md"
+    if format == "svg":
+        repo.write(filename, editor.svg_text())
+    else:
+        write_document(editor.document(), repo.path / filename, create=True)
+    index = (repo.path / ".git/index").read_bytes()
+    loaded = read_source(filename).editor()
+    assert loaded.state.document_path == repo.path / filename
+
+    async def journey() -> None:
+        app = TreestampApp(loaded)
+        async with app.run_test(notifications=True) as pilot:
+            notices = list(app._notifications)
+            assert any(
+                n.message == UNTRACKED_DOCUMENT_NOTICE and n.title == filename
+                for n in notices
+            )
+            assert any(n.message == STRUCTURAL_CHANGES_NOTICE for n in notices)
+            await press(pilot, "t", "w")
+            assert not loaded.dirty
+            assert read_source(filename).document.settings.attribution
+            assert (
+                sum(n.message == UNTRACKED_DOCUMENT_NOTICE for n in app._notifications)
+                == 1
+            )
+            assert (repo.path / ".git/index").read_bytes() == index
+
+    asyncio.run(journey())
+
+
+def test_tracked_content_edits_do_not_emit_git_notices(
+    repo: Repo, editor: EditorController
+) -> None:
+    write_document(editor.document(), repo.path / "guide.md", create=True)
+    repo.add("guide.md")
+    repo.write("guide.md", "Extra prose\n\n" + repo.read("guide.md"))
+    editor.adopt(editor.prepare_load("guide.md"))
+
+    async def journey() -> None:
+        app = TreestampApp(editor)
+        async with app.run_test(notifications=True) as pilot:
+            await pilot.pause()
+            messages = {notice.message for notice in app._notifications}
+            assert UNTRACKED_DOCUMENT_NOTICE not in messages
+            assert STRUCTURAL_CHANGES_NOTICE not in messages
+
+    asyncio.run(journey())
+
+
+def test_deleted_tracked_file_stays_in_tree_but_not_picker(
+    repo: Repo, editor: EditorController
+) -> None:
+    path = repo.path / "readme"
+    path.unlink()
+    assert "readme" in {node.path for node in editor.state.snapshot.tree.walk()}
+
+    async def journey() -> None:
+        app = TreestampApp(editor)
+        async with app.run_test(notifications=True) as pilot:
+            assert any(
+                n.message == STRUCTURAL_CHANGES_NOTICE for n in app._notifications
+            )
+            await press(pilot, "w")
+            tree = app.screen.query_one(DirectoryTree)
+            await pilot.pause()
+            assert all(
+                child.data and child.data.path != path for child in tree.root.children
+            )
+            field = app.screen.query_one(Input)
+            field.value = "readme"
+            field.focus()
+            await press(pilot, "enter")
+            assert "does not exist" in rendered_text(
+                app.screen.query_one("#insert-document-error", Static)
+            )
+            assert not path.exists()
+            assert editor.state.document_path is None
+
+    asyncio.run(journey())
+
+
+def test_picker_filters_ignored_directories_but_keeps_tracked_children(
+    repo: Repo, editor: EditorController
+) -> None:
+    repo.write(".gitignore", "ignored/\ntracked-dir/\n*.tmp\n")
+    repo.write("ignored/cache.md")
+    repo.write("discard.tmp")
+    tracked = repo.write("tracked-dir/guide.md")
+    repo.git("add", "-f", "tracked-dir/guide.md")
+    repo.write("tracked-dir/hidden.md")
+    untracked = repo.write("draft.md", "# Draft\n")
+
+    async def journey() -> None:
+        app = TreestampApp(editor)
+        async with app.run_test() as pilot:
+            await press(pilot, "w")
+            tree = app.screen.query_one(DirectoryTree)
+            await pilot.pause()
+            visible = {
+                child.data.path.name for child in tree.root.children if child.data
+            }
+            assert {"draft.md", "tracked-dir"} <= visible
+            assert not {"ignored", "discard.tmp", ".git"} & visible
+            directory = next(
+                c
+                for c in tree.root.children
+                if c.data and c.data.path.name == "tracked-dir"
+            )
+            directory.expand()
+            await pilot.pause()
+            assert {c.data.path for c in directory.children if c.data} == {tracked}
+            field = app.screen.query_one(Input)
+            field.value = untracked.name
+            field.focus()
+            await press(pilot, "enter")
+            assert isinstance(app.screen, InsertLineScreen)
+            assert (
+                rendered_text(app.screen.query_one("#insert-tracking-notice", Static))
+                == UNTRACKED_DOCUMENT_NOTICE
+            )
+            await press(pilot, "enter")
+            assert read_source(untracked.name).document is not None
+            assert editor.state.document_path == untracked
+
+    asyncio.run(journey())
+
+
+def test_explicit_ignored_document_remains_loadable(
+    repo: Repo, editor: EditorController
+) -> None:
+    repo.write(".gitignore", "private/\n")
+    repo.write("private/guide.md", "# Notes\n")
+    previous = editor.insertion_destination("private/guide.md")
+    editor.insert(previous, 1)
+    loaded = read_source("private/guide.md").editor()
+    assert loaded.document() == editor.document()
+
+
+@pytest.mark.parametrize("when", ["selection", "loaded"])
+def test_disappearing_document_is_not_recreated(
+    repo: Repo, editor: EditorController, when: str
+) -> None:
+    path = repo.write("guide.md", "# Notes\n")
+    if when == "loaded":
+        write_document(editor.document(), repo.path / "loaded.md", create=True)
+        path = repo.path / "loaded.md"
+        editor.adopt(editor.prepare_load(path.name))
+    repo.add(path.name)
+    previous = editor.insertion_destination(path.name)
+    editor.state.session.set_annotation("readme", "Keep this")
+    draft = editor.state.session.state()
+    path.unlink()
+    with pytest.raises((MarkerError, OSError)):
+        if when == "loaded":
+            editor.write(path.name)
+        else:
+            editor.insert(previous, 0)
+    assert not path.exists()
+    assert editor.state.session.state() == draft
+
+
+def test_untracked_svg_save_emits_document_notice(
+    repo: Repo, editor: EditorController
+) -> None:
+    repo.write("guide.md", "# Notes\n")
+
+    async def journey() -> None:
+        app = TreestampApp(editor)
+        async with app.run_test(notifications=True) as pilot:
+            await press(pilot, "e")
+            await pilot.click("#svg-export-insert")
+            await pilot.pause()
+            field = app.screen.query_one(Input)
+            field.value = "guide.md"
+            field.focus()
+            await press(pilot, "enter", "enter")
+            assert editor.state.source_format == "svg"
+            assert any(
+                n.message == UNTRACKED_DOCUMENT_NOTICE and n.title == "treestamp.svg"
+                for n in app._notifications
+            )
+
+    asyncio.run(journey())
+
+
+def test_status_failure_does_not_crash_editor_or_expose_ignored_files(
+    repo: Repo, editor: EditorController, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from treestamp import tui, tui_insert
+
+    def fail(*args: object) -> None:
+        raise GitEnvironmentError("status unavailable")
+
+    monkeypatch.setattr(tui, "repository_status", fail)
+    monkeypatch.setattr(tui_insert, "repository_status", fail)
+
+    async def journey() -> None:
+        app = TreestampApp(editor)
+        async with app.run_test(notifications=True) as pilot:
+            assert any(
+                "Cannot inspect Git status" in n.message for n in app._notifications
+            )
+            await press(pilot, "w")
+            assert "Cannot read Git file visibility" in rendered_text(
+                app.screen.query_one("#insert-document-error", Static)
+            )
+            await press(pilot, "escape")
+            assert app.tree_view.has_focus
+
+    asyncio.run(journey())
+
+
+def test_structural_notice_uses_selected_root(repo: Repo) -> None:
+    repo.write("src/main.py")
+    repo.add(".")
+    repo.write("untracked.md")
+    editor = EditorController(capture_snapshot(repo.path / "src"), Settings(root="src"))
+
+    async def journey() -> None:
+        app = TreestampApp(editor)
+        async with app.run_test(notifications=True) as pilot:
+            await pilot.pause()
+            assert all(
+                n.message != STRUCTURAL_CHANGES_NOTICE for n in app._notifications
+            )
+
+    asyncio.run(journey())
+
+
+def test_standalone_svg_save_notifies_without_adopting_source(
+    editor: EditorController,
+) -> None:
+    async def journey() -> None:
+        app = TreestampApp(editor)
+        async with app.run_test(notifications=True) as pilot:
+            await press(pilot, "e", "enter")
+            assert editor.state.document_path is None
+            assert any(
+                n.message == UNTRACKED_DOCUMENT_NOTICE and n.title == "treestamp.svg"
+                for n in app._notifications
+            )
+
+    asyncio.run(journey())

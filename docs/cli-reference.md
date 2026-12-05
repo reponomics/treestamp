@@ -34,6 +34,10 @@ New treestamps show the selected directory's immediate children, with subdirecto
 
 The header shows the repository, tree root, loaded document and its format (or a new treestamp), and the draft's save state. The footer exposes editing, appearance, copy, export, and print actions directly, wrapping into additional rows in narrower terminals. Write inserts a new tree into a document or updates the loaded document. The compact summary shows the number of hidden entries regardless of whether they are revealed for browsing. Ordinary opening messages appear briefly as notifications; empty-tree guidance, SVG warnings, and action errors remain in the status area.
 
+The document picker shows existing tracked files and non-ignored untracked files, along with their containing directories. It uses Git's ignore rules, including nested rules and local/global excludes. Tracked files remain reachable even if their paths match ignore patterns. Ignored entries are omitted from browsing; an explicit path can still load or select an ignored document. Untracked documents can be written and immediately loaded without staging. The line-selection screen identifies an untracked destination, and opening or saving an untracked artifact shows a brief notice.
+
+At startup, a notice explains when non-ignored untracked files or unstaged structural changes under the selected root are absent from the staged tree. These include deletions, renames, file-kind changes, and changed symlink targets; ordinary file-content or executable-bit edits alone do not trigger it. A tracked file deleted on disk can still appear in the staged tree but cannot be selected as an existing destination. If a document disappears after selection or loading, writing fails without recreating it or discarding the draft. Status inspection and notices do not stage files or refresh the captured tree.
+
 Press `Ctrl+P` or click the header menu to search editor commands or change the application theme. Changing the application theme only changes the terminal interface. The palette is available in the main editor; finish or cancel an open dialog before using it.
 
 | Keys | Action |
@@ -62,7 +66,7 @@ Copy Markdown and Print also produce the complete block, including markers and c
 
 Choose **Save SVG & insert link** to create a new `.svg` file in an existing directory within the repository, select an existing Markdown document, and choose an insertion line. The line picker shows the document-relative image reference, with special URL characters escaped. **Save & insert** writes the SVG first, then inserts the image link before the selected line (or at end of file). A successful SVG save makes it the session's write target; subsequent `w` presses update the SVG without inserting another link. Loaded SVG appearance is retained.
 
-This flow does not stage files, refresh the captured tree, or exit the editor. The new SVG is not added to the session's tree or counts. Stage the files yourself when ready; exit and use `treestamp load PATH.svg` to reconcile against the staged index. There is no in-session Reload or Reopen command.
+This flow does not stage files, refresh the captured tree, or exit the editor. The new SVG is not added to the session's tree or counts. After staging changes yourself, exit and use `treestamp load PATH.svg` to reconcile against the staged index. There is no in-session Reload or Reopen command.
 
 Cancelling before saving changes neither file. If the SVG is saved but the document write fails, the SVG remains saved and becomes the write target. The error identifies the partial result; return to the picker to reread the document and retry inserting the link, or cancel and add the link manually. Retrying does not rewrite the saved SVG and refuses a changed SVG. These are two individually guarded writes, not an atomic transaction across both files.
 

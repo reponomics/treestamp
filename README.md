@@ -240,12 +240,12 @@ hidden = [
 │   └── workflows/ (11 files)
 ├── assets/ (2 files, 1 folder)
 ├── docs/  # Project documentation
-│   ├── adr/ (9 files)
+│   ├── adr/ (10 files)
 │   └── planning/ (2 files)
 ├── scripts/ (10 files, 1 folder)  # Installed-package acceptance
 ├── src/
-│   └── treestamp/ (28 files)  # Shared model and terminal editor
-├── tests/ (43 files, 1 folder)  # Contract and integration tests
+│   └── treestamp/ (29 files)  # Shared model and terminal editor
+├── tests/ (45 files, 1 folder)  # Contract and integration tests
 ├── web/  # Hosted editor: a FastAPI adapter over the same package
 │   ├── scripts/ (4 files)
 │   ├── src/
@@ -269,12 +269,12 @@ The alternate styles below are generated from the same tree and checked for fres
 |   `-- workflows/ (11 files)
 |-- assets/ (2 files, 1 folder)
 |-- docs/  # Project documentation
-|   |-- adr/ (9 files)
+|   |-- adr/ (10 files)
 |   `-- planning/ (2 files)
 |-- scripts/ (10 files, 1 folder)  # Installed-package acceptance
 |-- src/
-|   `-- treestamp/ (28 files)  # Shared model and terminal editor
-|-- tests/ (43 files, 1 folder)  # Contract and integration tests
+|   `-- treestamp/ (29 files)  # Shared model and terminal editor
+|-- tests/ (45 files, 1 folder)  # Contract and integration tests
 |-- web/  # Hosted editor: a FastAPI adapter over the same package
 |   |-- scripts/ (4 files)
 |   |-- src/
