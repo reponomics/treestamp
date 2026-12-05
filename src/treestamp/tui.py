@@ -9,13 +9,15 @@ from dataclasses import replace
 from functools import partial
 from typing import TYPE_CHECKING, ClassVar
 
-from textual.app import App
+from textual.app import App, SystemCommand
 from textual.binding import Binding
-from textual.widgets import Label, ListItem, ListView, Static
+from textual.containers import Horizontal
+from textual.widgets import Footer, Header, Label, ListItem, ListView, Static
 
 from treestamp.document import ATTRIBUTION_URL
 from treestamp.errors import MarkerError, TreestampError
 from treestamp.model import TEXT_STYLES
+from treestamp.tui_chrome import EDITOR_COMMANDS, HELP
 from treestamp.tui_dialogs import (
     ConfirmScreen,
     PreviewScreen,
@@ -29,60 +31,16 @@ from treestamp.tui_rows import safe_text as _safe_text
 from treestamp.tui_rows import tree_prefixes
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Iterable
 
     from textual.app import ComposeResult
     from textual.binding import BindingType
+    from textual.screen import Screen
 
     from treestamp.editor import EditorController
     from treestamp.session import TreeSession
 
 
-_HELP = (
-    "Edit your tree, then copy or print the complete treestamp.",
-    "Stage tree changes before opening with treestamp new or treestamp load.",
-    "The captured tree stays fixed for this editing session.",
-    "",
-    "NAVIGATE",
-    "Up / Down       Select an entry",
-    "Right           Expand a directory or move to its first child",
-    "Left            Collapse a directory or move to its parent",
-    "Space           Toggle directory expansion",
-    "Home / End      Select the first / last row",
-    "Page Up / Down  Move the selection up / down by a page",
-    "",
-    "EDIT",
-    "h               Hide or unhide the selected entry",
-    "a               Edit the selected entry's note",
-    "S               Unhide all entries",
-    "",
-    "VIEW AND APPEARANCE",
-    "H               Show or conceal hidden entries in the editor",
-    "                This does not change which entries are printed.",
-    "c               Show or hide counts on collapsed directories",
-    "s               Switch between Unicode and ASCII styles",
-    "t               Include or remove the Maintained with treestamp trailer",
-    "",
-    "OUTPUT",
-    "v               Preview the printed tree",
-    "y               Copy the complete Markdown treestamp",
-    "e               Export SVG to a file or clipboard",
-    "p               Print the complete treestamp and exit",
-    "",
-    "?               Show this help",
-    "q / Esc         Quit; confirm if there are unwritten changes",
-    "",
-    "ON DOCUMENT LOAD",
-    "If saved paths are gone, choose where their notes belong in the new tree.",
-    "One source stays at the top; navigate only the destination tree.",
-    "Enter transfers; s skips; u undoes the last transfer decision.",
-    "Directories carry matching notes recursively by relative path.",
-    "Browsing folders leaves the draft unchanged. Transfer reveals the target.",
-    "Transfer ends before editing. Skipped notes are left out.",
-    "",
-    "Collapsing a folder preserves its curation during this session.",
-    "Reopening restores only printed rows and recorded hiding.",
-)
 STYLES = TEXT_STYLES
 STYLE_LABELS = {"unicode": "Unicode", "ascii": "ASCII"}
 
@@ -114,41 +72,49 @@ class TreestampApp(App[bool]):
     """Edit a TreeSession; Textual widgets never discover or modify project files."""
 
     TITLE = "treestamp"
-    ENABLE_COMMAND_PALETTE = False
     BINDINGS: ClassVar[list[BindingType]] = [
-        Binding("left", "left", "Close / parent"),
-        Binding("right", "right", "Open / child"),
-        Binding("space", "toggle_fold", "Expand/collapse"),
-        Binding("home", "first", "First"),
-        Binding("end", "last", "Last"),
-        Binding("pageup", "page(-1)", "Page up"),
-        Binding("pagedown", "page(1)", "Page down"),
-        Binding("h", "hide", "Hide/unhide"),
-        Binding("H", "reveal", "Reveal hidden"),
-        Binding("S", "show_all", "Unhide all"),
+        Binding("left", "left", "Close / parent", show=False),
+        Binding("right", "right", "Open / child", show=False),
+        Binding("space", "toggle_fold", "Expand/collapse", show=False),
+        Binding("home", "first", "First", show=False),
+        Binding("end", "last", "Last", show=False),
+        Binding("pageup", "page(-1)", "Page up", show=False),
+        Binding("pagedown", "page(1)", "Page down", show=False),
+        Binding("h", "hide", "Hide", tooltip="Hide or unhide the selected entry"),
+        Binding("H", "reveal", "Reveal hidden", show=False),
+        Binding("S", "show_all", "Unhide all", show=False),
         Binding("a", "annotate", "Note"),
-        Binding("c", "counts", "Show counts"),
-        Binding("s", "style", "Tree style"),
-        Binding("t", "attribution", "Attribution trailer"),
-        Binding("v", "preview", "Preview tree"),
-        Binding("y", "copy", "Copy Markdown"),
-        Binding("e", "svg_export", "Export SVG"),
-        Binding("w", "document_write", "Write to document"),
+        Binding("c", "counts", "Show counts", show=False),
+        Binding("s", "style", "Tree style", show=False),
+        Binding("t", "attribution", "Attribution trailer", show=False),
+        Binding("v", "preview", "Preview"),
+        Binding("y", "copy", "Copy Markdown", show=False),
+        Binding("e", "svg_export", "Export SVG", show=False),
+        Binding("w", "document_write", "Write"),
         Binding("q,escape", "quit", "Quit"),
-        Binding("p", "print", "Print and exit"),
-        Binding("question_mark", "help", "Help"),
+        Binding("p", "print", "Print and exit", show=False),
+        Binding("question_mark", "help", "Help", key_display="?"),
     ]
     CSS = """
     Screen { layout: vertical; }
-    #title { height: 1; text-style: bold; color: $accent; }
-    #tree { height: 1fr; background: $background; }
+    Header, Header.-tall { height: 1; background: $surface; }
+    HeaderIcon { width: 3; color: $accent; }
+    HeaderTitle { content-align: left middle; }
+    HeaderClockSpace { display: none; }
+    #document-context { height: 1; padding: 0 1; background: $surface;
+                        color: $text-muted; }
+    #document { width: 1fr; text-wrap: nowrap; text-overflow: ellipsis; }
+    #save-state { width: auto; padding-left: 2; }
+    #save-state.modified { color: $accent; }
+    #tree { height: 1fr; background: $background; padding: 0 1; }
     #tree ListItem { height: 1; padding: 0; }
     #tree Label { height: 1; text-wrap: nowrap; }
     #tree .hidden-entry Label { text-style: dim; }
-    #attribution { height: auto; margin-top: 1; }
-    #status, #summary, .controls { height: auto; }
+    #attribution { height: auto; margin-top: 1; padding: 0 1; }
+    #status, #summary { height: auto; padding: 0 1; }
     #status { color: $text-muted; border-top: solid $primary-muted; }
-    #summary, .controls { background: $surface; }
+    #summary { color: $text-muted; }
+    Footer { background: $surface; }
     """
 
     def __init__(self, editor: EditorController) -> None:
@@ -164,33 +130,20 @@ class TreestampApp(App[bool]):
         self.attribution_widget.display = False
         self.status_widget = Static("", markup=False, id="status")
         self.summary_widget = Static("", id="summary")
-        self.document_controls = Static(
-            "Document: w Write to document", markup=False, classes="controls"
-        )
-        self.document_controls.display = self.editor.state.document_path is not None
+        self.document_controls = Static("", markup=False, id="document")
+        self.save_state = Static("", markup=False, id="save-state")
         self._rebuilding = False
 
     def compose(self) -> ComposeResult:
-        yield Static(
-            _safe_text(f"treestamp · Root: {self.session.settings.root}"),
-            markup=False,
-            id="title",
-        )
+        yield Header(id="title", icon="≡")
+        with Horizontal(id="document-context"):
+            yield self.document_controls
+            yield self.save_state
         yield self.tree_view
         yield self.attribution_widget
         yield self.status_widget
-        yield Static(
-            "[bold]Tree[/]     ↑↓ Select  ←→ Expand/collapse  Space Toggle  "
-            "h Hide/unhide  a Note",
-            classes="controls",
-        )
         yield self.summary_widget
-        yield self.document_controls
-        yield Static(
-            "[bold]Output[/]   v Preview  y Copy Markdown  e Export SVG  "
-            "p Print & exit    ? Help  q Quit",
-            classes="controls",
-        )
+        yield Footer(compact=True)
 
     async def on_mount(self) -> None:
         status = self.editor.state.status
@@ -241,26 +194,45 @@ class TreestampApp(App[bool]):
             self._rebuilding = False
         files, dirs = self.session.hidden_stats()
         self.attribution_widget.display = self.session.settings.attribution
-        self.document_controls.display = self.editor.state.document_path is not None
+        self._refresh_header()
+        self.summary_widget.update(
+            f"Counts: {'on' if self.session.show_counts else 'off'}  ·  "
+            f"Style: {STYLE_LABELS[self.session.settings.style]}  ·  "
+            f"Attribution: {'on' if self.session.settings.attribution else 'off'}  ·  "
+            f"Hidden: {'shown' if self.session.show_hidden else 'concealed'} "
+            f"({files + dirs})"
+        )
+        self._set_status(status or "Selected: " + (self.cursor.path or "."))
+        self.tree_view.focus()
+
+    def _refresh_header(self) -> None:
+        self.sub_title = _safe_text(
+            f"{self.editor.state.snapshot.repo.name} · "
+            f"Root: {self.session.settings.root}"
+        )
+        dirty = self.editor.dirty
         if self.editor.state.document_path is not None:
             relative = self.editor.state.document_path.relative_to(
                 self.editor.state.snapshot.repo
             )
             container = self.editor.state.source_format.upper()
-            self.document_controls.update(
-                f"Document ({container}): {_safe_text(str(relative))} "
-                "| w Write to document"
-            )
-        self.summary_widget.update(
-            "[bold]View[/]     "
-            f"c Counts: {'on' if self.session.show_counts else 'off'}  "
-            f"s Style: {STYLE_LABELS[self.session.settings.style]}  "
-            f"t Attribution: {'on' if self.session.settings.attribution else 'off'}  "
-            f"H Hidden: {'shown' if self.session.show_hidden else 'concealed'} "
-            f"({files + dirs})  S Unhide all"
-        )
-        self._set_status(status or "Selected: " + (self.cursor.path or "."))
-        self.tree_view.focus()
+            self.document_controls.update(f"{container} · {_safe_text(str(relative))}")
+            state = "Unsaved changes" if dirty else "Saved"
+        else:
+            self.document_controls.update("New treestamp")
+            state = "Modified draft" if dirty else "New draft"
+        self.save_state.update(state)
+        self.save_state.set_class(dirty, "modified")
+        self.refresh_bindings()
+
+    def get_system_commands(self, screen: Screen[object]) -> Iterable[SystemCommand]:
+        if screen is not self.screen_stack[0]:
+            return
+        for action, title, description in EDITOR_COMMANDS:
+            if self.check_action(action, ()):
+                yield SystemCommand(
+                    title, description, partial(self.run_action, action)
+                )
 
     async def _browse(self, operation: Callable[[], None]) -> None:
         self._sync_cursor()
@@ -413,12 +385,14 @@ class TreestampApp(App[bool]):
         self._set_status(message or "SVG export cancelled; draft retained.")
 
     def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
+        if action == "command_palette":
+            return len(self.screen_stack) == 1
         if action == "document_write":
             return self.editor.state.document_path is not None
         return True
 
     def action_help(self) -> None:
-        lines = list(_HELP)
+        lines = list(HELP)
         if self.editor.state.document_path is not None:
             index = lines.index("OUTPUT") + 1
             lines.insert(index, "w               Write back to the loaded document")

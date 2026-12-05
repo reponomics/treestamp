@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 
 import pytest
-from textual.widgets import Static, TextArea
+from textual.widgets import TextArea
 
 from treestamp.document import write_document
 from treestamp.editor import EditorController
@@ -39,11 +39,7 @@ def test_retired_editor_actions_cannot_replace_the_draft(
             assert len(app.screen_stack) == 1
             assert app.session.state() == before
             assert app.editor.state.document_path == document
-            controls = "\n".join(
-                rendered_text(w) for w in app.query(Static).filter(".controls")
-            )
-            assert "New" not in controls and "Load" not in controls
-            assert "Write new" not in controls
+            assert not {"N", "l", "n"} & app.screen.active_bindings.keys()
             await press(pilot, "?")
             help_text = app.screen.query_one(TextArea).text
             assert ("w               " in help_text) is loaded
@@ -67,9 +63,7 @@ def test_new_root_opens_directly_and_style_edits_that_tree(
             assert app.session.settings.root == "src"
             assert app.cursor.path == "" and not app.editor.dirty
             assert "pkg" in app.session.collapsed
-            assert app.session.settings.root in rendered_text(
-                app.query_one("#title", Static)
-            )
+            assert app.session.settings.root in app.sub_title
             await press(pilot, "s")
             assert app.session.settings.style == "ascii" and app.editor.dirty
             assert app.session.settings.root == "src"

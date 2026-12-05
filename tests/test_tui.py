@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 
 import pytest
-from textual.widgets import Input, Static, TextArea
+from textual.widgets import Input, TextArea
 
 from treestamp.document import parse_document, write_document
 from treestamp.editor import EditorController
@@ -167,12 +167,7 @@ def test_new_tree_has_no_write_action_and_keeps_copy_available(
             assert editor.state.document_path is None
             assert not (editor.state.root / "tree.md").exists()
             assert not (editor.state.root / "README.md").exists()
-            controls = "\n".join(
-                rendered_text(w)
-                for w in app.query(Static).filter(".controls")
-                if w.display
-            )
-            assert "Write" not in controls
+            assert "w" not in app.screen.active_bindings
             await press(pilot, "?")
             assert "w               " not in app.screen.query_one(TextArea).text
             await press(pilot, "escape", "y")
@@ -249,15 +244,15 @@ def test_controls_remain_visible_and_reflect_view_settings(
         app = TreestampApp(editor)
         async with app.run_test(size=size) as pilot:
             assert app.tree_view.size.height >= 5
-            for widget in app.query(".controls, #summary"):
+            for widget in app.query("Header, #document-context, #summary, Footer"):
                 assert widget.region.bottom <= size[1]
-                assert widget.virtual_size.width <= size[0]
+                assert widget.region.right <= size[0]
             assert "Counts: on" in rendered_text(app.summary_widget)
             assert "Style: Unicode" in rendered_text(app.summary_widget)
             await press(pilot, "down", "h", "H", "c", "s", "t")
             assert app.attribution_widget.display
             assert app.attribution_widget.region.bottom <= size[1]
-            for widget in app.query(".controls, #summary"):
+            for widget in app.query("Header, #document-context, #summary, Footer"):
                 assert widget.region.bottom <= size[1]
             summary = rendered_text(app.summary_widget)
             assert "Counts: off" in summary
