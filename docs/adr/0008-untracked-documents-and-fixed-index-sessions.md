@@ -1,6 +1,6 @@
 # Permit untracked project documents while keeping the staged tree explicit
 
-Status: accepted. Supersedes the manual-image-link-only terminal workflow in [ADR 0004](0004-structured-svg-artifacts.md); its artifact format and other decisions remain in effect.
+Status: accepted; the SVG staging and reopen decision is superseded by [ADR 0009](0009-targeted-svg-staging.md). Supersedes the manual-image-link-only terminal workflow in [ADR 0004](0004-structured-svg-artifacts.md); its artifact format and other decisions remain in effect.
 
 ## Context and Problem Statement
 
