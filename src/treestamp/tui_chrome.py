@@ -1,5 +1,47 @@
 """Help and discoverable commands for the terminal editor."""
 
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+from rich.cells import cell_len
+from textual.widgets import Footer
+
+if TYPE_CHECKING:
+    from textual.app import ComposeResult
+    from textual.events import Resize
+
+
+class EditorFooter(Footer):
+    """Keep native clickable bindings visible by wrapping them into a grid."""
+
+    DEFAULT_CSS = """
+    EditorFooter { layout: grid; height: auto; grid-columns: 1fr; grid-rows: 1; }
+    EditorFooter FooterKey { width: 1fr; }
+    """
+
+    def compose(self) -> ComposeResult:
+        yield from super().compose()
+        self._fit_columns(self.size.width or self.app.size.width)
+
+    def on_resize(self, event: Resize) -> None:
+        self._fit_columns(event.size.width)
+
+    def _fit_columns(self, width: int) -> None:
+        # Compact footer keys need a space between key and label, plus a margin.
+        key_width = max(
+            (
+                cell_len(self.app.get_key_display(binding))
+                + cell_len(binding.description)
+                + 2
+                for _, binding, _, _ in self.screen.active_bindings.values()
+                if binding.show
+            ),
+            default=1,
+        )
+        self.styles.grid_size_columns = max(1, width // key_width)
+
+
 HELP = (
     "Edit your tree, then copy or print the complete treestamp.",
     "Stage tree changes before opening with treestamp new or treestamp load.",

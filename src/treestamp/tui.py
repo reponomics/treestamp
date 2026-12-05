@@ -12,12 +12,12 @@ from typing import TYPE_CHECKING, ClassVar
 from textual.app import App, SystemCommand
 from textual.binding import Binding
 from textual.containers import Horizontal
-from textual.widgets import Footer, Header, Label, ListItem, ListView, Static
+from textual.widgets import Header, Label, ListItem, ListView, Static
 
 from treestamp.document import ATTRIBUTION_URL
 from treestamp.errors import MarkerError, TreestampError
 from treestamp.model import TEXT_STYLES
-from treestamp.tui_chrome import EDITOR_COMMANDS, HELP
+from treestamp.tui_chrome import EDITOR_COMMANDS, HELP, EditorFooter
 from treestamp.tui_dialogs import (
     ConfirmScreen,
     PreviewScreen,
@@ -81,19 +81,19 @@ class TreestampApp(App[bool]):
         Binding("pageup", "page(-1)", "Page up", show=False),
         Binding("pagedown", "page(1)", "Page down", show=False),
         Binding("h", "hide", "Hide", tooltip="Hide or unhide the selected entry"),
-        Binding("H", "reveal", "Reveal hidden", show=False),
-        Binding("S", "show_all", "Unhide all", show=False),
+        Binding("H", "reveal", "Reveal", tooltip="Show or conceal hidden rows"),
+        Binding("S", "show_all", "Show all", tooltip="Unhide every entry"),
         Binding("a", "annotate", "Note"),
-        Binding("c", "counts", "Show counts", show=False),
-        Binding("s", "style", "Tree style", show=False),
-        Binding("t", "attribution", "Attribution trailer", show=False),
+        Binding("c", "counts", "Counts"),
+        Binding("s", "style", "Style"),
+        Binding("t", "attribution", "Credit", tooltip="Toggle the attribution trailer"),
         Binding("v", "preview", "Preview"),
-        Binding("y", "copy", "Copy Markdown", show=False),
-        Binding("e", "svg_export", "Export SVG", show=False),
+        Binding("y", "copy", "Copy", tooltip="Copy the complete Markdown treestamp"),
+        Binding("e", "svg_export", "SVG", tooltip="Save or copy SVG"),
         Binding("w", "document_write", "Write"),
-        Binding("q,escape", "quit", "Quit"),
-        Binding("p", "print", "Print and exit", show=False),
+        Binding("p", "print", "Print", tooltip="Print the treestamp and exit"),
         Binding("question_mark", "help", "Help", key_display="?"),
+        Binding("q,escape", "quit", "Quit"),
     ]
     CSS = """
     Screen { layout: vertical; }
@@ -143,7 +143,7 @@ class TreestampApp(App[bool]):
         yield self.attribution_widget
         yield self.status_widget
         yield self.summary_widget
-        yield Footer(compact=True)
+        yield EditorFooter(compact=True, show_command_palette=False)
 
     async def on_mount(self) -> None:
         status = self.editor.state.status
@@ -152,11 +152,18 @@ class TreestampApp(App[bool]):
                 "No staged files beneath this root. "
                 "Stage files with git add and reopen."
             )
+        elif (
+            self.editor.state.source_format == "markdown"
+            and not self.editor.state.artifact_warnings
+        ):
+            self.notify(_safe_text(status), timeout=4)
+            status = ""
         await self.refresh_tree(status)
         self._offer_placement()
 
     def _set_status(self, text: str) -> None:
         self.status_widget.update(_safe_text(text))
+        self.status_widget.display = bool(text)
 
     def _sync_cursor(self) -> None:
         self.cursor.selected = self.tree_view.index or 0
@@ -182,7 +189,7 @@ class TreestampApp(App[bool]):
             for (node, _), prefix in zip(rows, tree_prefixes(rows), strict=True)
         ]
 
-    async def refresh_tree(self, status: str = "") -> None:
+    async def refresh_tree(self, status: str | None = None) -> None:
         self._rebuilding = True
         self.cursor.move(0)
         selected = self.cursor.selected
@@ -196,13 +203,14 @@ class TreestampApp(App[bool]):
         self.attribution_widget.display = self.session.settings.attribution
         self._refresh_header()
         self.summary_widget.update(
-            f"Counts: {'on' if self.session.show_counts else 'off'}  ·  "
-            f"Style: {STYLE_LABELS[self.session.settings.style]}  ·  "
-            f"Attribution: {'on' if self.session.settings.attribution else 'off'}  ·  "
-            f"Hidden: {'shown' if self.session.show_hidden else 'concealed'} "
-            f"({files + dirs})"
+            f"Counts: {'on' if self.session.show_counts else 'off'} · "
+            f"{STYLE_LABELS[self.session.settings.style]} · "
+            f"Credit: {'on' if self.session.settings.attribution else 'off'} · "
+            f"Hidden: {files + dirs}"
         )
-        self._set_status(status or "Selected: " + (self.cursor.path or "."))
+        self._set_status(
+            status if status is not None else "Selected: " + (self.cursor.path or ".")
+        )
         self.tree_view.focus()
 
     def _refresh_header(self) -> None:

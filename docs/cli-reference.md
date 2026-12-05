@@ -32,7 +32,9 @@ treestamp load /path/to/another/checkout/README.md
 
 New treestamps show the selected directory's immediate children, with subdirectories collapsed. Loading updates a draft of the saved tree while retaining its annotations, hidden entries, and expanded directories where possible.
 
-The header shows the repository, tree root, loaded document and its format (or a new treestamp), and the draft's save state. The footer provides clickable shortcuts for frequent actions; writing appears only for a loaded document. Press `Ctrl+P` or click the header menu to search editor commands, including copy, export, appearance settings, and application themes. Changing the application theme only changes the terminal interface. The palette is available in the main editor; finish or cancel an open dialog before using it.
+The header shows the repository, tree root, loaded document and its format (or a new treestamp), and the draft's save state. The footer exposes editing, appearance, copy, export, and print actions directly, wrapping into additional rows in narrower terminals; writing appears only for a loaded document. The compact summary shows the number of hidden entries regardless of whether they are revealed for browsing. Ordinary opening messages appear briefly as notifications; empty-tree guidance, SVG warnings, and action errors remain in the status area.
+
+Press `Ctrl+P` or click the header menu to search editor commands or change the application theme. Changing the application theme only changes the terminal interface. The palette is available in the main editor; finish or cancel an open dialog before using it.
 
 | Keys | Action |
 | --- | --- |

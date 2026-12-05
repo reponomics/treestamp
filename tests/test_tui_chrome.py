@@ -15,7 +15,9 @@ from treestamp.document import write_document
 from treestamp.editor import EditorController
 from treestamp.tui import TreestampApp
 from treestamp.tui_dialogs import ConfirmScreen, PreviewScreen, PromptScreen
+from treestamp.tui_export import SvgExportScreen
 
+from .conftest import Repo
 from .tui_support import editor_fixture as editor_fixture
 from .tui_support import press, rendered_text
 
@@ -25,6 +27,44 @@ async def search_commands(pilot: Pilot[bool], query: str) -> None:
     assert isinstance(pilot.app.screen, CommandPalette)
     await press(pilot, *query)
     await pilot.app.workers.wait_for_complete()
+    await pilot.pause()
+
+
+def assert_footer_actions_fit(app: TreestampApp, *, loaded: bool) -> None:
+    footer = app.query_one(Footer)
+    keys = list(footer.query(FooterKey))
+    expected = {
+        "h",
+        "H",
+        "S",
+        "a",
+        "c",
+        "s",
+        "t",
+        "v",
+        "y",
+        "e",
+        "p",
+        "q",
+        "question_mark",
+    }
+    if loaded:
+        expected.add("w")
+    assert {key.key for key in keys} == expected
+    for key in keys:
+        assert key.region.width > 0
+        assert key.region.intersection(footer.region) == key.region
+        assert all(
+            not key.region.overlaps(other.region) for other in keys if other is not key
+        )
+    assert footer.region.y >= app.tree_view.region.bottom
+
+
+async def click_footer_key(pilot: Pilot[bool], key: str) -> None:
+    target = next(
+        item for item in pilot.app.query_one(Footer).query(FooterKey) if item.key == key
+    )
+    assert await pilot.click(target)
     await pilot.pause()
 
 
@@ -201,7 +241,7 @@ def test_footer_preview_is_clickable_and_restores_tree_focus(
 
 
 @pytest.mark.parametrize("loaded", [False, True])
-@pytest.mark.parametrize("size", [(60, 16), (80, 24)])
+@pytest.mark.parametrize("size", [(60, 16), (80, 24), (120, 30)])
 def test_header_and_footer_actions_fit_a_small_terminal(
     editor: EditorController, loaded: bool, size: tuple[int, int]
 ) -> None:
@@ -214,21 +254,10 @@ def test_header_and_footer_actions_fit_a_small_terminal(
         app = TreestampApp(editor)
         async with app.run_test(size=size) as pilot:
             await pilot.pause()
-            footer = app.query_one(Footer)
-            keys = list(footer.query(FooterKey))
-            assert keys
-            for key in keys:
-                assert key.region.width > 0
-                assert key.region.intersection(footer.region) == key.region
-                assert all(
-                    not key.region.overlaps(other.region)
-                    for other in keys
-                    if other is not key
-                )
+            assert_footer_actions_fit(app, loaded=loaded)
             assert app.save_state.region.right <= size[0]
             assert cell_len(rendered_text(app.save_state)) <= app.save_state.size.width
             assert app.tree_view.size.height >= len(app.tree_view.children)
-            assert footer.region.y >= app.tree_view.region.bottom
 
     asyncio.run(journey())
 
@@ -253,6 +282,7 @@ def test_failed_write_retains_unsaved_header_state(editor: EditorController) -> 
             assert rendered_text(app.save_state) == unsaved_state
             assert destination.read_bytes() == external_edit
             assert app.tree_view.has_focus
+            assert app.status_widget.display
 
     asyncio.run(journey())
 
@@ -296,5 +326,93 @@ def test_header_menu_opens_commands_without_editing(editor: EditorController) ->
             await press(pilot, "escape")
             assert app.tree_view.has_focus
             assert app.session.state() == before
+
+    asyncio.run(journey())
+
+
+@pytest.mark.parametrize("loaded", [False, True])
+def test_footer_reflows_during_resize_without_losing_actions(
+    editor: EditorController, loaded: bool
+) -> None:
+    if loaded:
+        destination = editor.state.root / "tree.md"
+        write_document(editor.document(), destination, create=True)
+        editor.adopt(editor.prepare_load(destination.name))
+
+    async def journey() -> None:
+        app = TreestampApp(editor)
+        async with app.run_test(size=(120, 30)) as pilot:
+            await press(pilot, "end")
+            selected = app.cursor.path
+            before = app.session.state()
+            for width, height in ((60, 16), (80, 24), (120, 30)):
+                await pilot.resize_terminal(width, height)
+                await pilot.pause()
+                assert_footer_actions_fit(app, loaded=loaded)
+                assert app.cursor.path == selected
+                assert app.tree_view.has_focus
+                assert app.session.state() == before
+
+    asyncio.run(journey())
+
+
+def test_footer_reveal_copy_and_export_use_existing_actions(
+    editor: EditorController, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    copied: list[str] = []
+
+    def copy(text: str, label: str) -> str:
+        copied.append(text)
+        return f"Copied {label}."
+
+    async def journey() -> None:
+        app = TreestampApp(editor)
+        monkeypatch.setattr(app, "_copy_text", copy)
+        async with app.run_test(size=(60, 16)) as pilot:
+            await press(pilot, "end", "h")
+            assert app.session.hidden
+            output = editor.region_text()
+            assert not app.session.show_hidden
+            await click_footer_key(pilot, "H")
+            assert app.session.show_hidden
+            assert editor.region_text() == output
+            await click_footer_key(pilot, "y")
+            assert copied == [output]
+            await click_footer_key(pilot, "e")
+            assert isinstance(app.screen, SvgExportScreen)
+            await press(pilot, "escape")
+            assert app.tree_view.has_focus
+            assert editor.region_text() == output
+
+    asyncio.run(journey())
+
+
+@pytest.mark.parametrize("source", ["new", "loaded", "updated"])
+def test_opening_notice_is_transient_without_occupying_status_rows(
+    editor: EditorController, repo: Repo, source: str
+) -> None:
+    if source != "new":
+        destination = editor.state.root / "tree.md"
+        write_document(editor.document(), destination, create=True)
+        if source == "updated":
+            repo.write("added-after-save")
+            repo.add("added-after-save")
+        editor.adopt(editor.prepare_load(destination.name))
+    opening_status = editor.state.status
+
+    async def journey() -> None:
+        app = TreestampApp(editor)
+        async with app.run_test(notifications=True) as pilot:
+            await pilot.pause()
+            notifications = list(app._notifications)
+            assert any(notice.message == opening_status for notice in notifications)
+            assert all(notice.timeout > 0 for notice in notifications)
+            assert not app.status_widget.display
+            assert not rendered_text(app.status_widget)
+            app.clear_notifications()
+            await pilot.pause()
+            assert not list(app._notifications)
+            assert not app.status_widget.display
+            assert app.tree_view.has_focus
 
     asyncio.run(journey())

@@ -26,7 +26,7 @@ def test_navigation_expands_one_level_collapses_and_moves_to_parent(
         app = TreestampApp(editor)
         async with app.run_test() as pilot:
             assert app.cursor.path == ""
-            assert rendered_text(app.status_widget) == "Ready to edit a new treestamp."
+            assert not app.status_widget.display
             assert "unwritten" not in rendered_text(app.summary_widget).lower()
             await press(pilot, "down", "right")
             assert app.cursor.path == "src" and "src" not in app.session.collapsed
@@ -228,8 +228,8 @@ def test_rejected_style_change_preserves_draft_and_controls(
         async with app.run_test() as pilot:
             await press(pilot, "s")
             assert app.session.settings.style == "unicode"
-            assert "Style: Unicode" in rendered_text(app.summary_widget)
-            assert "Attribution: off" in rendered_text(app.summary_widget)
+            assert "Unicode" in rendered_text(app.summary_widget)
+            assert "Credit: off" in rendered_text(app.summary_widget)
             assert "draft retained" in rendered_text(app.status_widget)
             assert original() == before
 
@@ -248,7 +248,7 @@ def test_controls_remain_visible_and_reflect_view_settings(
                 assert widget.region.bottom <= size[1]
                 assert widget.region.right <= size[0]
             assert "Counts: on" in rendered_text(app.summary_widget)
-            assert "Style: Unicode" in rendered_text(app.summary_widget)
+            assert "Unicode" in rendered_text(app.summary_widget)
             await press(pilot, "down", "h", "H", "c", "s", "t")
             assert app.attribution_widget.display
             assert app.attribution_widget.region.bottom <= size[1]
@@ -256,8 +256,8 @@ def test_controls_remain_visible_and_reflect_view_settings(
                 assert widget.region.bottom <= size[1]
             summary = rendered_text(app.summary_widget)
             assert "Counts: off" in summary
-            assert "Style: ASCII" in summary
-            assert "Hidden: shown" in summary
+            assert "ASCII" in summary
+            assert f"Hidden: {sum(app.session.hidden_stats())}" in summary
             await press(pilot, "?")
             help_text = app.screen.query_one(TextArea).text
             assert "VIEW AND APPEARANCE" in help_text

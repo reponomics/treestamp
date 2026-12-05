@@ -199,7 +199,7 @@ def test_attribution_toggle_loaded_write_and_print(editor: EditorController) -> 
             assert not app.attribution_widget.display
             await press(pilot, "t")
             assert app.editor.dirty
-            assert "Attribution: on" in rendered_text(app.summary_widget)
+            assert "Credit: on" in rendered_text(app.summary_widget)
             assert ATTRIBUTION in app.editor.region_text()
             assert app.attribution_widget.display
             assert "Maintained with treestamp" in rendered_text(app.attribution_widget)
@@ -223,11 +223,9 @@ def test_attribution_toggle_loaded_write_and_print(editor: EditorController) -> 
     asyncio.run(journey())
 
 
-def test_open_completion_replaces_generic_unwritten_status(
+def test_open_completion_notifies_without_persistent_status(
     editor: EditorController, repo: Repo
 ) -> None:
-    from treestamp.editor import OPEN_UPDATED_NOTICE
-
     destination = repo.path / "tree.md"
     write_document(editor.document(), destination, create=True)
     repo.write("new.txt")
@@ -240,12 +238,12 @@ def test_open_completion_replaces_generic_unwritten_status(
     async def journey() -> None:
         app = TreestampApp(editor)
         async with app.run_test() as pilot:
-            assert OPEN_UPDATED_NOTICE in rendered_text(app.status_widget)
+            assert not app.status_widget.display
             assert "unwritten" not in rendered_text(app.summary_widget).lower()
             assert app.editor.dirty
             assert destination.read_bytes() == before
             await press(pilot, "down")
-            assert OPEN_UPDATED_NOTICE not in rendered_text(app.status_widget)
+            assert rendered_text(app.status_widget) != editor.state.status
             await press(pilot, "w")
             assert not app.editor.dirty
             assert "Wrote treestamped document" in rendered_text(app.status_widget)
