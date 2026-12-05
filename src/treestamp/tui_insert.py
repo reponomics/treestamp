@@ -252,7 +252,7 @@ class InsertLineScreen(ModalScreen[str | None]):
         message = (
             "Insert at end of file"
             if line == self.line_count
-            else f"Insert before line {line + 1}"
+            else f"Insert at line {line + 1}"
         )
         self.query_one("#insert-position", Static).update(message)
 

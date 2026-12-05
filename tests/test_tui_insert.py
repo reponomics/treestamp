@@ -130,7 +130,7 @@ def test_keyboard_insert_then_write_updates_same_document(
             await press(pilot, "down", "down")
             assert (
                 rendered_text(app.screen.query_one("#insert-position", Static))
-                == "Insert before line 3"
+                == "Insert at line 3"
             )
             assert path.read_bytes() == b"# Guide\n\nDetails\n"
             button = app.screen.query_one("#insert-write", Button)

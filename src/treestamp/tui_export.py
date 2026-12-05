@@ -102,7 +102,11 @@ class SvgExportScreen(ModalScreen[str | None]):
     #svg-export-panel { width: 95%; height: 95%; max-width: 100; padding: 0 1;
                         border: round $accent; background: $surface; }
     #svg-export-panel Static { height: auto; }
-    #svg-theme-step { height: 1fr; }
+    #svg-export-panel.choosing-theme { width: 90%; max-width: 76;
+                                       height: auto; max-height: 95%; padding: 0 2; }
+    #svg-theme-step { height: auto; }
+    #svg-theme-actions { margin-top: 1; }
+    #svg-export-panel.choosing-theme Button { width: auto; margin-right: 2; }
     #svg-export-theme { height: auto; }
     #svg-save-step { display: none; height: 1fr; }
     #svg-export-directories { height: 1fr; min-height: 2; }
@@ -136,7 +140,7 @@ class SvgExportScreen(ModalScreen[str | None]):
             self.initial = ""
 
     def compose(self) -> ComposeResult:
-        with Vertical(id="svg-export-panel"):
+        with Vertical(id="svg-export-panel", classes="choosing-theme"):
             yield Static("Export SVG", markup=False)
             with Vertical(id="svg-theme-step"):
                 yield Static("Theme", markup=False)
@@ -148,7 +152,7 @@ class SvgExportScreen(ModalScreen[str | None]):
                             id=f"theme-{theme}",
                         )
                 yield Static(
-                    "Adaptive follows the viewer’s light or dark preference.",
+                    "Adaptive automatically adjusts to light and dark mode.",
                     markup=False,
                 )
                 with Horizontal(id="svg-theme-actions"):
@@ -180,6 +184,7 @@ class SvgExportScreen(ModalScreen[str | None]):
         self.appearance = replace(self.appearance, theme=theme)
 
     def show_save(self) -> None:
+        self.query_one("#svg-export-panel").remove_class("choosing-theme")
         self.query_one("#svg-theme-step").display = False
         self.query_one("#svg-save-step").display = True
         self.query_one(Input).focus()
@@ -225,6 +230,7 @@ class SvgExportScreen(ModalScreen[str | None]):
         actions.get(event.button.id or "", self.action_cancel)()
 
     def back(self) -> None:
+        self.query_one("#svg-export-panel").add_class("choosing-theme")
         self.query_one("#svg-save-step").display = False
         self.query_one("#svg-theme-step").display = True
         self.query_one(RadioSet).focus()
