@@ -275,3 +275,27 @@ def test_standalone_svg_save_notifies_and_adopts_for_new_tree(
             )
 
     asyncio.run(journey())
+
+
+def test_untracked_destinations_outside_tree_root_do_not_emit_tree_notice(
+    repo: Repo,
+) -> None:
+    repo.write("src/main.py")
+    repo.add(".")
+    repo.write("guide.md", "# Guide\n")
+    editor = EditorController(capture_snapshot(repo.path / "src"), Settings(root="src"))
+
+    async def journey() -> None:
+        app = TreestampApp(editor)
+        async with app.run_test(notifications=True) as pilot:
+            await open_export(pilot)
+            await press(pilot, "enter", "y")
+            assert not any(
+                n.message == UNTRACKED_DOCUMENT_NOTICE for n in app._notifications
+            )
+            await select_document(pilot, "guide.md")
+            await press(pilot, "enter")
+            assert isinstance(app.screen, InsertLineScreen)
+            assert not list(app.screen.query("#insert-tracking-notice"))
+
+    asyncio.run(journey())

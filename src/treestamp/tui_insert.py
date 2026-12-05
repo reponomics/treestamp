@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, ClassVar
 from textual.binding import Binding
 from textual.containers import Horizontal, Vertical
 from textual.screen import ModalScreen
-from textual.widgets import Button, DirectoryTree, Static, TextArea
+from textual.widgets import Button, DirectoryTree, Static, TextArea, Tree
 
 from treestamp.errors import TreestampError
 from treestamp.git_status import UNTRACKED_DOCUMENT_NOTICE, repository_status
@@ -62,6 +62,7 @@ class InsertDocumentScreen(ModalScreen[str | None]):
         insert: Callable[[DocumentSnapshot, int], str] | None = None,
         title: str = "Insert treestamp",
         preview: Callable[[DocumentSnapshot], str] | None = None,
+        cancel_label: str = "Cancel",
         next_screen: Callable[[DocumentSnapshot, bool], ModalScreen[str | None]]
         | None = None,
     ) -> None:
@@ -71,6 +72,7 @@ class InsertDocumentScreen(ModalScreen[str | None]):
         self.title_text = title
         self.preview = preview
         self.next_screen = next_screen
+        self.cancel_label = cancel_label
         self.git_error = ""
         self.repository_status = None
         try:
@@ -93,9 +95,13 @@ class InsertDocumentScreen(ModalScreen[str | None]):
             )
             yield Static("", markup=False, id="insert-document-error")
             with Horizontal(id="insert-document-actions"):
-                yield Button("Choose", variant="primary", id="insert-choose")
-                yield Button("Cancel", id="insert-cancel")
-            yield Static("Enter: choose  Tab: buttons  Esc: cancel")
+                yield Button(
+                    "Enter Choose file",
+                    variant="primary",
+                    id="insert-choose",
+                    disabled=True,
+                )
+                yield Button(f"Esc {self.cancel_label}", id="insert-cancel")
 
     def on_mount(self) -> None:
         self.query_one(DirectoryTree).focus()
@@ -103,6 +109,13 @@ class InsertDocumentScreen(ModalScreen[str | None]):
             error = self.query_one("#insert-document-error", Static)
             error.update(safe_text(self.git_error))
             error.display = True
+
+    def on_tree_node_highlighted(self, event: Tree.NodeHighlighted[object]) -> None:
+        tree = self.query_one(DirectoryTree)
+        node = tree.cursor_node
+        self.query_one("#insert-choose", Button).disabled = not (
+            node is not None and node.data is not None and node.data.path.is_file()
+        )
 
     def on_directory_tree_file_selected(
         self, event: DirectoryTree.FileSelected
@@ -135,6 +148,7 @@ class InsertDocumentScreen(ModalScreen[str | None]):
         self.query_one("#insert-document-error", Static).display = False
         untracked = (
             self.repository_status is not None
+            and saved.path.is_relative_to(self.editor.state.snapshot.root)
             and saved.path.relative_to(self.editor.state.snapshot.repo).as_posix()
             not in self.repository_status.tracked
         )
@@ -171,9 +185,12 @@ class InsertLineScreen(ModalScreen[str | None]):
     InsertLineScreen { align: center middle; }
     #insert-line-panel { width: 95%; height: 95%; padding: 0 1;
                          border: round $accent; background: $surface; }
-    #insert-source { height: 1fr; }
+    #insert-source { height: 1fr; min-height: 1; }
+    #insert-preview { height: auto; max-height: 3; overflow-y: auto; }
+    #insert-reopen { display: none; height: 1; width: auto; border: none; }
     #insert-position, #insert-line-error { height: auto; }
     #insert-position { color: $accent; }
+    #insert-line-error { max-height: 2; overflow-y: auto; }
     #insert-line-error { color: $warning; display: none; }
     #insert-line-actions { height: auto; }
     #insert-line-actions Button { min-width: 8; height: 1; border: none; }
@@ -226,15 +243,15 @@ class InsertLineScreen(ModalScreen[str | None]):
             )
             yield Static("", markup=False, id="insert-position")
             yield Static("", markup=False, id="insert-line-error")
+            yield Button("Reopen document", id="insert-reopen")
             with Horizontal(id="insert-line-actions"):
                 yield Button(
-                    "Insert",
+                    "Enter Insert",
                     variant="primary",
                     id="insert-write",
                 )
                 yield Button("End of file", id="insert-end")
-                yield Button("Back", id="insert-back")
-            yield Static("Arrows/click: line  Enter: insert  Esc: back")
+                yield Button("Esc Back", id="insert-back")
 
     def on_mount(self) -> None:
         self.query_one(TextArea).focus()
@@ -260,6 +277,8 @@ class InsertLineScreen(ModalScreen[str | None]):
         event.stop()
         if event.button.id == "insert-write":
             self.action_insert()
+        elif event.button.id == "insert-reopen":
+            self.reopen_document()
         elif event.button.id == "insert-end":
             area = self.query_one(TextArea)
             area.move_cursor((self.line_count, 0))
@@ -272,12 +291,47 @@ class InsertLineScreen(ModalScreen[str | None]):
             message = self.insert(self.saved, self.selected_line)
         except (TreestampError, OSError, ValueError) as exc:
             error = self.query_one("#insert-line-error", Static)
-            error.update(
-                safe_text(f"Insert failed: {exc}. Go back to reopen the document.")
+            changed = self.document_changed()
+            message = (
+                "The document changed. Reopen it to choose a line again."
+                if changed
+                else f"Insert failed: {exc}"
             )
+            error.update(safe_text(message))
+            error.tooltip = safe_text(str(exc))
+            self.query_one("#insert-reopen", Button).display = changed
             error.display = True
             return
         self.dismiss(message)
+
+    def document_changed(self) -> bool:
+        path = self.saved.path.relative_to(self.editor.state.snapshot.repo).as_posix()
+        try:
+            return self.editor.insertion_destination(path) != self.saved
+        except (TreestampError, OSError, ValueError):
+            return True
+
+    def reopen_document(self) -> None:
+        path = self.saved.path.relative_to(self.editor.state.snapshot.repo).as_posix()
+        try:
+            saved = self.editor.insertion_destination(path)
+        except (TreestampError, OSError, ValueError) as exc:
+            self.query_one("#insert-line-error", Static).update(
+                safe_text(
+                    "Cannot reopen document: "
+                    + str(exc).removeprefix(str(self.saved.path) + ": ")
+                )
+            )
+            return
+        self.saved = saved
+        text = saved.content.decode("utf-8-sig")
+        self.line_count = len(text.splitlines())
+        self.source = text + ("\n" if text and not text.endswith("\n") else "")
+        self.query_one(TextArea).load_text(self.source)
+        self.query_one("#insert-line-error", Static).display = False
+        self.query_one("#insert-reopen", Button).display = False
+        self.query_one(TextArea).focus()
+        self.update_position()
 
     def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
         if action == "insert":

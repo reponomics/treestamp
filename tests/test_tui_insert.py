@@ -305,3 +305,31 @@ def test_mouse_selects_the_source_line(editor: EditorController) -> None:
             )
 
     asyncio.run(journey())
+
+
+def test_picker_only_offers_choose_for_files_and_enter_on_cancel_cancels(
+    editor: EditorController,
+) -> None:
+    path = editor.state.root / "guide.md"
+    path.write_bytes(b"Original\n")
+
+    async def journey() -> None:
+        app = TreestampApp(editor)
+        async with app.run_test() as pilot:
+            await press(pilot, "w")
+            screen = app.screen
+            tree = screen.query_one(DirectoryTree)
+            assert screen.query_one("#insert-choose", Button).disabled
+            await press(pilot, "down")
+            assert screen.query_one("#insert-choose", Button).disabled
+            node = next(n for n in tree.root.children if n.data and n.data.path == path)
+            tree.move_cursor(node)
+            await pilot.pause()
+            assert not screen.query_one("#insert-choose", Button).disabled
+            screen.query_one("#insert-cancel", Button).focus()
+            await press(pilot, "enter")
+            assert len(app.screen_stack) == 1
+            assert path.read_bytes() == b"Original\n"
+            assert editor.state.document_path is None
+
+    asyncio.run(journey())

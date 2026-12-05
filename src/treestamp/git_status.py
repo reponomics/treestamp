@@ -11,7 +11,9 @@ from treestamp.gitio import _decode, _git
 if TYPE_CHECKING:
     from pathlib import Path
 
-UNTRACKED_DOCUMENT_NOTICE = "This document is not tracked by Git."
+UNTRACKED_DOCUMENT_NOTICE = (
+    "Saving this document does not add its path to the captured tree."
+)
 STRUCTURAL_CHANGES_NOTICE = (
     "This tree reflects the staged file structure. Untracked files and unstaged "
     "structural changes under this root are not reflected."

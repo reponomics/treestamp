@@ -415,3 +415,73 @@ def test_opening_notice_is_transient_without_occupying_status_rows(
             assert app.tree_view.has_focus
 
     asyncio.run(journey())
+
+
+def test_footer_names_outputs_and_changes_insert_to_save(
+    editor: EditorController,
+) -> None:
+    from .tui_support import select_document
+
+    (editor.state.root / "guide.md").write_bytes(b"# Guide\n")
+
+    async def journey() -> None:
+        app = TreestampApp(editor)
+        async with app.run_test() as pilot:
+            assert app.screen.active_bindings["w"].binding.description == "Insert"
+            assert (
+                next(
+                    k for k in app.query_one(Footer).query(FooterKey) if k.key == "w"
+                ).description
+                == "Insert"
+            )
+            assert app.screen.active_bindings["y"].binding.description == "Copy MD"
+            assert app.screen.active_bindings["p"].binding.description == "Print & exit"
+            await press(pilot, "w")
+            await select_document(pilot, "guide.md")
+            await press(pilot, "enter")
+            assert app.screen.active_bindings["w"].binding.description == "Save"
+            assert (
+                next(
+                    k for k in app.query_one(Footer).query(FooterKey) if k.key == "w"
+                ).description
+                == "Save"
+            )
+
+    asyncio.run(journey())
+
+
+def test_error_survives_navigation_and_an_earlier_success_timer(
+    editor: EditorController,
+) -> None:
+    async def journey() -> None:
+        app = TreestampApp(editor)
+        async with app.run_test() as pilot:
+            app._set_status("Saved")
+            app._set_status("Write failed: file changed", error=True)
+            await press(pilot, "down")
+            await pilot.pause(6.1)
+            assert rendered_text(app.status_widget) == "Write failed: file changed"
+            app._set_status("Saved")
+            await pilot.pause(6.1)
+            assert not app.status_widget.display
+
+    asyncio.run(journey())
+
+
+def test_opening_svg_warning_does_not_turn_later_success_into_error(
+    editor: EditorController,
+) -> None:
+    editor.state.artifact_warnings = ("Unsupported style; using continuous",)
+    editor.state.status = editor.state.artifact_warnings[0]
+    editor.state.source_format = "svg"
+
+    async def journey() -> None:
+        app = TreestampApp(editor)
+        async with app.run_test() as pilot:
+            assert app.status_widget.has_class("error")
+            assert app._status_timer is None
+            await press(pilot, "c")
+            assert not app.status_widget.has_class("error")
+            assert app._status_timer is not None
+
+    asyncio.run(journey())

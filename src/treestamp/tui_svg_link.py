@@ -77,7 +77,7 @@ class SvgLinkScreen(ModalScreen[str | None]):
                     )
             with Horizontal(id="svg-link-actions"):
                 yield Button("Choose line", variant="primary", id="svg-link-next")
-                yield Button("Back", id="svg-link-back")
+                yield Button("Esc Back", id="svg-link-back")
 
     def on_mount(self) -> None:
         self.query_one(Input).focus()

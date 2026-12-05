@@ -278,7 +278,7 @@ def test_long_replacement_confirmation_keeps_response_keys_on_screen(
             dialog = app.screen
             assert isinstance(dialog, PlacementConfirmScreen)
             panel = dialog.query_one(".confirm-panel")
-            keys = dialog.query_one("#placement-confirm-keys", Static)
+            keys = dialog.query_one("#confirm-actions")
             assert panel.region.y >= 0
             assert panel.region.bottom <= 20
             assert keys.region.bottom <= 20

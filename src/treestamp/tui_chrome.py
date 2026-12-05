@@ -28,23 +28,28 @@ class EditorFooter(Footer):
         self._fit_columns(event.size.width)
 
     def _fit_columns(self, width: int) -> None:
-        # Compact footer keys need a space between key and label, plus a margin.
-        key_width = max(
-            (
-                cell_len(self.app.get_key_display(binding))
-                + cell_len(binding.description)
-                + 2
-                for _, binding, _, _ in self.screen.active_bindings.values()
-                if binding.show
-            ),
-            default=1,
-        )
-        self.styles.grid_size_columns = max(1, width // key_width)
+        # Size each column to its own labels instead of letting the longest
+        # action widen every column and force unnecessary footer rows.
+        widths = [
+            cell_len(self.app.get_key_display(binding))
+            + cell_len(binding.description)
+            + 2
+            for _, binding, _, _ in self.screen.active_bindings.values()
+            if binding.show
+        ]
+        for columns in range(len(widths), 0, -1):
+            sizes = [max(widths[column::columns]) for column in range(columns)]
+            if sum(sizes) <= width:
+                self.styles.grid_size_columns = columns
+                self.styles.grid_columns = " ".join(str(size) for size in sizes)
+                return
+        self.styles.grid_size_columns = 1
+        self.styles.grid_columns = "1fr"
 
 
 HELP = (
     "Edit your tree, then write, copy, or print the complete treestamp.",
-    "Stage tree changes before opening with treestamp new or treestamp load.",
+    "The tree describes the staged file structure.",
     "The captured tree stays fixed for this editing session.",
     "",
     "NAVIGATE",

@@ -9,7 +9,15 @@ from typing import TYPE_CHECKING, ClassVar
 from textual.binding import Binding
 from textual.containers import Horizontal, Vertical
 from textual.screen import ModalScreen
-from textual.widgets import Button, DirectoryTree, Input, RadioButton, RadioSet, Static
+from textual.widgets import (
+    Button,
+    DirectoryTree,
+    Input,
+    RadioButton,
+    RadioSet,
+    Static,
+    Tree,
+)
 
 from treestamp.artifacts import capture_export_destination, is_source_destination
 from treestamp.document import publish_write
@@ -96,7 +104,7 @@ class AddImageScreen(ConfirmScreen):
 class SvgExportScreen(ModalScreen[str | None]):
     """A completed save remains successful when optional insertion is cancelled."""
 
-    BINDINGS: ClassVar[list[BindingType]] = [Binding("escape", "cancel", "Cancel")]
+    BINDINGS: ClassVar[list[BindingType]] = [Binding("escape", "back", "Back")]
     DEFAULT_CSS = """
     SvgExportScreen { align: center middle; }
     #svg-export-panel { width: 95%; height: 95%; max-width: 100; padding: 0 1;
@@ -157,7 +165,7 @@ class SvgExportScreen(ModalScreen[str | None]):
                 )
                 with Horizontal(id="svg-theme-actions"):
                     yield Button("Next", variant="primary", id="svg-theme-next")
-                    yield Button("Cancel", id="svg-theme-cancel")
+                    yield Button("Esc Cancel", id="svg-theme-cancel")
             with Vertical(id="svg-save-step"):
                 yield Static(
                     f"Repository: {safe_text(str(self.directory))}", markup=False
@@ -172,7 +180,7 @@ class SvgExportScreen(ModalScreen[str | None]):
                 with Horizontal(id="svg-export-actions"):
                     yield Button("Save", variant="primary", id="svg-export-save")
                     yield Button("Copy SVG", id="svg-export-copy")
-                    yield Button("Back", id="svg-export-back")
+                    yield Button("Esc Back", id="svg-export-back")
                     yield Button("Cancel", id="svg-export-cancel")
 
     def on_mount(self) -> None:
@@ -197,6 +205,12 @@ class SvgExportScreen(ModalScreen[str | None]):
         error = self.query_one("#svg-export-error", Static)
         error.update(safe_text(message))
         error.display = True
+
+    def on_tree_node_highlighted(self, event: Tree.NodeHighlighted[object]) -> None:
+        node = self.query_one(SvgDirectoryTree).cursor_node
+        if node is not None and node.data is not None:
+            self.directory = node.data.path
+            self.update_destination()
 
     def on_directory_tree_directory_selected(
         self, event: DirectoryTree.DirectorySelected
@@ -228,6 +242,12 @@ class SvgExportScreen(ModalScreen[str | None]):
             "svg-export-back": self.back,
         }
         actions.get(event.button.id or "", self.action_cancel)()
+
+    def action_back(self) -> None:
+        if self.query_one("#svg-save-step").display:
+            self.back()
+        else:
+            self.action_cancel()
 
     def back(self) -> None:
         self.query_one("#svg-export-panel").add_class("choosing-theme")
@@ -263,7 +283,9 @@ class SvgExportScreen(ModalScreen[str | None]):
         if previous is not None:
             self.app.push_screen(
                 ConfirmScreen(
-                    f"Replace existing SVG file {safe_text(str(destination))}?"
+                    f"Replace existing SVG file {safe_text(str(destination))}?",
+                    accept_label="Replace",
+                    cancel_label="Keep file",
                 ),
                 partial(self.confirm_replace, prepared),
             )
@@ -303,6 +325,8 @@ class SvgExportScreen(ModalScreen[str | None]):
         )
 
     def notify_saved(self, saved: DocumentSnapshot) -> None:
+        if not saved.path.is_relative_to(self.editor.state.snapshot.root):
+            return
         try:
             repository = self.editor.state.snapshot.repo
             relative = saved.path.relative_to(repository).as_posix()
@@ -320,7 +344,10 @@ class SvgExportScreen(ModalScreen[str | None]):
             return
         self.app.push_screen(
             InsertDocumentScreen(
-                self.editor, title="Add SVG image", next_screen=self.link_screen
+                self.editor,
+                title="Add SVG image",
+                cancel_label="Skip insertion",
+                next_screen=self.link_screen,
             ),
             self.after_insert,
         )

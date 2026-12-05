@@ -399,7 +399,7 @@ def test_save_failure_keeps_filename_and_does_not_offer_insertion(
             )
             assert not (repo.path / "new.svg").exists()
             assert editor.state.document_path is None
-            await press(pilot, "escape")
+            await press(pilot, "escape", "escape")
             assert "cancelled" in rendered_text(app.status_widget)
 
     asyncio.run(journey())
@@ -463,5 +463,87 @@ def test_fresh_save_adopts_chosen_theme_and_back_preserves_filename(
                 parse_artifact(repo.read_bytes("dark.svg")).appearance.theme == "dark"
             )
             assert not editor.dirty
+
+    asyncio.run(journey())
+
+
+def test_highlighted_directory_is_save_destination_without_enter(
+    repo: Repo, editor: EditorController
+) -> None:
+    (repo.path / "assets").mkdir()
+
+    async def journey() -> None:
+        app = TreestampApp(editor)
+        async with app.run_test() as pilot:
+            await open_export(pilot)
+            screen = app.screen
+            assert isinstance(screen, SvgExportScreen)
+            tree = screen.query_one(SvgDirectoryTree)
+            tree.focus()
+            await press(pilot, "down")
+            assert screen.directory == repo.path / "assets"
+            assert "./assets/treestamp.svg" in rendered_text(
+                screen.query_one("#svg-export-destination", Static)
+            )
+            await press(pilot, "tab")
+            assert screen.query_one(Input).has_focus
+            await press(pilot, "enter", "n")
+            assert (repo.path / "assets/treestamp.svg").is_file()
+            assert not (repo.path / "treestamp.svg").exists()
+
+    asyncio.run(journey())
+
+
+def test_escape_matches_back_and_preserves_export_choices(
+    repo: Repo, editor: EditorController
+) -> None:
+    async def journey() -> None:
+        app = TreestampApp(editor)
+        async with app.run_test() as pilot:
+            await open_export(pilot)
+            screen = app.screen
+            assert isinstance(screen, SvgExportScreen)
+            screen.query_one(Input).value = "chosen.svg"
+            await press(pilot, "escape")
+            assert app.screen is screen
+            assert screen.query_one("#svg-theme-step").display
+            await pilot.click("#svg-theme-next")
+            await pilot.pause()
+            assert screen.query_one(Input).value == "chosen.svg"
+            await press(pilot, "escape", "escape")
+            assert len(app.screen_stack) == 1
+            assert not (repo.path / "chosen.svg").exists()
+
+    asyncio.run(journey())
+
+
+@pytest.mark.parametrize("size", [(60, 16), (80, 24)])
+def test_long_insertion_conflict_keeps_recovery_and_back_visible(
+    repo: Repo, editor: EditorController, size: tuple[int, int]
+) -> None:
+    path = repo.write("docs/overview.md", "Old document\n")
+
+    async def journey() -> None:
+        app = TreestampApp(editor)
+        async with app.run_test(size=size) as pilot:
+            await open_export(pilot)
+            await press(pilot, "enter", "y")
+            await select_document(pilot, "docs/overview.md")
+            await press(pilot, "enter")
+            assert isinstance(app.screen, InsertLineScreen)
+            path.write_text("External content\n", encoding="utf-8")
+            await press(pilot, "enter")
+            panel = app.screen.query_one("#insert-line-panel")
+            for selector in ("#insert-reopen", "#insert-back", "#insert-write"):
+                button = app.screen.query_one(selector, Button)
+                assert button.region.intersection(panel.content_region) == button.region
+            assert await pilot.click("#insert-reopen")
+            await pilot.pause()
+            assert app.screen.query_one(TextArea).text == "External content\n"
+            assert not app.screen.query_one("#insert-line-error").display
+            assert await pilot.click("#insert-back")
+            await pilot.pause()
+            assert isinstance(app.screen, SvgLinkScreen)
+            assert path.read_text(encoding="utf-8") == "External content\n"
 
     asyncio.run(journey())
