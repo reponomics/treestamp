@@ -50,10 +50,10 @@ The core modules are organized as follows:
 | `document.py` | Textual managed regions and shared atomic publication |
 | `git_status.py` | Read-only Git visibility and unstaged structural differences for the terminal UI |
 | `artifacts.py` | Container dispatch, source comparison/writing, and separate SVG export destinations |
-| `svg_insertion.py` | New SVG publication and document-relative image insertion, with partial-save recovery |
+| `svg_insertion.py` | Document-relative image syntax and guarded insertion referencing an already saved SVG |
 | `svg_metadata.py` | Bounded XML metadata and complete base64 textual payload |
 | `svg_layout.py`, `svg.py` | Independent visual-style layouts and static SVG serialization |
-| `editor.py`, `tui.py`, `tui_dialogs.py`, `tui_export.py` | The Textual terminal editor |
+| `editor.py`, `tui.py`, `tui_dialogs.py`, `tui_export.py`, `tui_svg_link.py`, `tui_insert.py` | The Textual terminal editor |
 
 ### Local actions
 
@@ -67,7 +67,7 @@ Document discovery uses existing filesystem entries intersected with Git's index
 
 Clipboard output uses a native clipboard command from `PATH`, falling back to terminal OSC 52.
 
-SVG source writes regenerate the complete artifact from its embedded document and appearance, while text source writes preserve surrounding prose. Standalone SVG exports create a separate repository-relative `.svg` file or explicitly replace another captured destination; they never adopt that destination or clear the source baseline. The terminal Save SVG & insert link flow instead requires a new SVG path, prepares an image reference for an existing document, and saves the SVG before inserting the reference. Once the SVG is published it becomes the write target, even if the document write fails. A retry inserts only the link after checking that both captured files remain current. The session and Git index remain unchanged: the new file is not added to the captured tree. Export destinations must identify a different file from the loaded source, including on case-insensitive filesystems. Both containers reuse the atomic publication and conflict checks above. Incoming SVG drawing markup is discarded and never executed.
+SVG source writes regenerate the complete artifact from its embedded document and appearance, while text source writes preserve surrounding prose. Terminal export keeps theme selection local to the dialog and offers a repository-rooted directory picker plus a filename field. After saving, it optionally selects an existing document, image syntax (Picture by default), alt text, and an insertion line. References are relative to the containing document, with URL encoding and syntax-specific alt-text escaping. A fresh tree adopts a successfully saved SVG and its chosen appearance; exports from loaded documents preserve the existing source and baseline. Copy never changes either. Link insertion does not affect adoption. Cancelling insertion retains the saved artifact and reports success for the save. A retry inserts only the reference after checking that both captured files remain current. The session snapshot and Git index remain unchanged: the new file is not added to the captured tree. Export destinations must identify a different file from the loaded source, including on case-insensitive filesystems. Both containers reuse the atomic publication and conflict checks above. Incoming SVG drawing markup is discarded and never executed. CLI exports remain separate copies without editor-state adoption.
 
 The core package makes no network requests.
 

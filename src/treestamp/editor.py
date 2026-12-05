@@ -321,12 +321,16 @@ class EditorController:
         content = prepare_content(document, document.settings.root, saved.content)
         return extract_region(content).decode("utf-8-sig", "surrogateescape")
 
-    def svg_text(self) -> str:
+    def svg_text(self, appearance: SvgAppearance | None = None) -> str:
         """Generate a standalone SVG without changing source identity or baseline."""
-        return render_svg(self.document(), self.state.svg_appearance)
+        return render_svg(self.document(), appearance or self.state.svg_appearance)
 
     def prepare_svg_export(
-        self, path: str, *, expected: DocumentSnapshot | None = None
+        self,
+        path: str,
+        *,
+        expected: DocumentSnapshot | None = None,
+        appearance: SvgAppearance | None = None,
     ) -> PreparedWrite:
         """Prepare a copy; publication deliberately does not adopt its destination."""
         repository = self.state.snapshot.repo
@@ -334,7 +338,7 @@ class EditorController:
         return prepare_svg_export(
             self.document(),
             destination,
-            appearance=self.state.svg_appearance,
+            appearance=appearance or self.state.svg_appearance,
             source=self.state.document_path,
             expected=expected,
             repository=repository,

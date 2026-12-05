@@ -415,7 +415,10 @@ class TreestampApp(App[bool]):
 
     def action_svg_export(self) -> None:
         self.push_screen(
-            SvgExportScreen(self.editor, self._copy_text), self._after_export
+            SvgExportScreen(
+                self.editor, self._copy_text, on_saved=self._notify_repository_state
+            ),
+            self._after_export,
         )
 
     async def _after_export(self, message: str | None) -> None:

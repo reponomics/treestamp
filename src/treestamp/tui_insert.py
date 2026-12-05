@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, ClassVar
 from textual.binding import Binding
 from textual.containers import Horizontal, Vertical
 from textual.screen import ModalScreen
-from textual.widgets import Button, DirectoryTree, Input, Static, TextArea
+from textual.widgets import Button, DirectoryTree, Static, TextArea
 
 from treestamp.errors import TreestampError
 from treestamp.git_status import UNTRACKED_DOCUMENT_NOTICE, repository_status
@@ -42,7 +42,7 @@ class DocumentTree(DirectoryTree):
 
 
 class InsertDocumentScreen(ModalScreen[str | None]):
-    """Browse repository files or enter a repository-relative document path."""
+    """Select an existing document within the target repository."""
 
     BINDINGS: ClassVar[list[BindingType]] = [Binding("escape", "cancel", "Cancel")]
     DEFAULT_CSS = """
@@ -62,12 +62,15 @@ class InsertDocumentScreen(ModalScreen[str | None]):
         insert: Callable[[DocumentSnapshot, int], str] | None = None,
         title: str = "Insert treestamp",
         preview: Callable[[DocumentSnapshot], str] | None = None,
+        next_screen: Callable[[DocumentSnapshot, bool], ModalScreen[str | None]]
+        | None = None,
     ) -> None:
         super().__init__()
         self.editor = editor
         self.insert = insert or editor.insert
         self.title_text = title
         self.preview = preview
+        self.next_screen = next_screen
         self.git_error = ""
         self.repository_status = None
         try:
@@ -78,18 +81,21 @@ class InsertDocumentScreen(ModalScreen[str | None]):
     def compose(self) -> ComposeResult:
         with Vertical(id="insert-document-panel"):
             yield Static(f"{self.title_text} · Choose a document", markup=False)
+            yield Static(
+                f"Repository: {safe_text(str(self.editor.state.snapshot.repo))}",
+                markup=False,
+            )
             yield DocumentTree(
                 self.editor.state.snapshot.repo,
                 self.repository_status.visible_paths()
                 if self.repository_status
                 else frozenset(),
             )
-            yield Input(placeholder="Document path, e.g. README.md", id="insert-path")
             yield Static("", markup=False, id="insert-document-error")
             with Horizontal(id="insert-document-actions"):
                 yield Button("Choose", variant="primary", id="insert-choose")
                 yield Button("Cancel", id="insert-cancel")
-            yield Static("Enter: choose  Tab: path/buttons  Esc: cancel")
+            yield Static("Enter: choose  Tab: buttons  Esc: cancel")
 
     def on_mount(self) -> None:
         self.query_one(DirectoryTree).focus()
@@ -102,13 +108,7 @@ class InsertDocumentScreen(ModalScreen[str | None]):
         self, event: DirectoryTree.FileSelected
     ) -> None:
         event.stop()
-        path = event.path.relative_to(self.editor.state.snapshot.repo)
-        self.query_one(Input).value = str(path)
-        self.choose()
-
-    def on_input_submitted(self, event: Input.Submitted) -> None:
-        event.stop()
-        self.choose()
+        self.choose(event.path)
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
         event.stop()
@@ -117,32 +117,40 @@ class InsertDocumentScreen(ModalScreen[str | None]):
         else:
             self.action_cancel()
 
-    def choose(self) -> None:
+    def choose(self, path: Path | None = None) -> None:
+        node = self.query_one(DirectoryTree).cursor_node
+        if path is None and node is not None and node.data is not None:
+            path = node.data.path
         try:
-            saved = self.editor.insertion_destination(self.query_one(Input).value)
+            if path is None or path.is_dir():
+                raise ValueError("Select an existing document")
+            saved = self.editor.insertion_destination(
+                path.relative_to(self.editor.state.snapshot.repo).as_posix()
+            )
         except (TreestampError, OSError, ValueError) as exc:
             error = self.query_one("#insert-document-error", Static)
             error.update(safe_text(f"Cannot open document: {exc}"))
             error.display = True
             return
         self.query_one("#insert-document-error", Static).display = False
-        self.app.push_screen(
-            InsertLineScreen(
+        untracked = (
+            self.repository_status is not None
+            and saved.path.relative_to(self.editor.state.snapshot.repo).as_posix()
+            not in self.repository_status.tracked
+        )
+        screen = (
+            self.next_screen(saved, untracked)
+            if self.next_screen is not None
+            else InsertLineScreen(
                 self.editor,
                 saved,
                 insert=self.insert,
                 title=self.title_text,
                 preview=self.preview,
-                untracked=(
-                    self.repository_status is not None
-                    and saved.path.relative_to(
-                        self.editor.state.snapshot.repo
-                    ).as_posix()
-                    not in self.repository_status.tracked
-                ),
-            ),
-            self.after_line,
+                untracked=untracked,
+            )
         )
+        self.app.push_screen(screen, self.after_line)
 
     def after_line(self, message: str | None) -> None:
         if message is not None:
@@ -220,7 +228,7 @@ class InsertLineScreen(ModalScreen[str | None]):
             yield Static("", markup=False, id="insert-line-error")
             with Horizontal(id="insert-line-actions"):
                 yield Button(
-                    "Save & insert" if self.preview else "Insert",
+                    "Insert",
                     variant="primary",
                     id="insert-write",
                 )

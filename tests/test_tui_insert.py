@@ -16,7 +16,7 @@ from treestamp.tui import TreestampApp
 from treestamp.tui_insert import InsertDocumentScreen, InsertLineScreen
 
 from .tui_support import editor_fixture as editor_fixture
-from .tui_support import press, rendered_text
+from .tui_support import press, rendered_text, select_document
 
 
 @pytest.mark.parametrize(
@@ -122,10 +122,7 @@ def test_keyboard_insert_then_write_updates_same_document(
             app.screen.query_one(Input).value = "My note"
             await press(pilot, "enter", "w")
             assert isinstance(app.screen, InsertDocumentScreen)
-            field = app.screen.query_one(Input)
-            field.value = "guide.md"
-            field.focus()
-            await press(pilot, "enter")
+            await select_document(pilot, "guide.md")
             assert isinstance(app.screen, InsertLineScreen)
             area = app.screen.query_one(TextArea)
             assert area.read_only and area.show_line_numbers and area.has_focus
@@ -191,7 +188,7 @@ def test_picker_file_selection_and_back_cancel_keep_draft(
             app.screen.query_one("#insert-back", Button).focus()
             await press(pilot, "enter")
             assert isinstance(app.screen, InsertDocumentScreen)
-            assert app.screen.query_one(Input).value == "guide.md"
+            assert not list(app.screen.query(Input))
             await pilot.click("#insert-cancel")
             await pilot.pause()
             assert len(app.screen_stack) == 1
@@ -214,9 +211,7 @@ def test_end_of_file_button_selects_append_position(
         app = TreestampApp(editor)
         async with app.run_test() as pilot:
             await press(pilot, "w")
-            app.screen.query_one(Input).value = "guide.md"
-            await pilot.click("#insert-choose")
-            await pilot.pause()
+            await select_document(pilot, "guide.md")
             await pilot.click("#insert-end")
             await pilot.pause()
             assert isinstance(app.screen, InsertLineScreen)
@@ -244,16 +239,14 @@ def test_picker_and_write_errors_allow_retry(editor: EditorController) -> None:
         app = TreestampApp(editor)
         async with app.run_test() as pilot:
             await press(pilot, "w")
-            field = app.screen.query_one(Input)
-            field.value = "missing.md"
-            field.focus()
-            await press(pilot, "enter")
-            assert isinstance(app.screen, InsertDocumentScreen)
+            screen = app.screen
+            assert isinstance(screen, InsertDocumentScreen)
+            screen.choose(path.parent / "missing.md")
+            await pilot.pause()
             assert "Cannot open" in rendered_text(
-                app.screen.query_one("#insert-document-error", Static)
+                screen.query_one("#insert-document-error", Static)
             )
-            field.value = "guide.md"
-            await press(pilot, "enter")
+            await select_document(pilot, "guide.md")
             path.write_bytes(b"External change\n")
             await press(pilot, "enter")
             assert isinstance(app.screen, InsertLineScreen)
@@ -263,9 +256,8 @@ def test_picker_and_write_errors_allow_retry(editor: EditorController) -> None:
             assert editor.state.document_path is None
             assert path.read_bytes() == b"External change\n"
             await press(pilot, "escape")
-            field = app.screen.query_one(Input)
-            field.focus()
-            await press(pilot, "enter", "enter")
+            await select_document(pilot, "guide.md")
+            await press(pilot, "enter")
             assert len(app.screen_stack) == 1
             assert path.read_bytes().endswith(b"External change\n")
 
@@ -300,10 +292,7 @@ def test_mouse_selects_the_source_line(editor: EditorController) -> None:
         app = TreestampApp(editor)
         async with app.run_test() as pilot:
             await press(pilot, "w")
-            field = app.screen.query_one(Input)
-            field.value = "guide.md"
-            field.focus()
-            await press(pilot, "enter")
+            await select_document(pilot, "guide.md")
             assert await pilot.click("#insert-source", offset=(10, 2))
             await pilot.pause()
             assert isinstance(app.screen, InsertLineScreen)

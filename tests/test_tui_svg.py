@@ -17,7 +17,7 @@ from treestamp.tui_export import SvgExportScreen
 from .conftest import Repo
 from .test_editor import make_editor
 from .test_editor_svg import load_svg
-from .tui_support import press, rendered_text
+from .tui_support import open_export, press, rendered_text
 
 
 @pytest.fixture
@@ -33,11 +33,11 @@ def test_export_save_and_cancel_preserve_source_and_dirty_state(repo: Repo) -> N
     async def journey() -> None:
         app = TreestampApp(controller)
         async with app.run_test() as pilot:
-            await press(pilot, "e")
+            await open_export(pilot)
             screen = app.screen
             assert isinstance(screen, SvgExportScreen)
             screen.query_one(Input).value = "copy.svg"
-            await press(pilot, "enter")
+            await press(pilot, "enter", "n")
             assert not isinstance(app.screen, SvgExportScreen)
             assert "Saved SVG:" in rendered_text(app.status_widget)
             assert (
@@ -48,7 +48,7 @@ def test_export_save_and_cancel_preserve_source_and_dirty_state(repo: Repo) -> N
             assert controller.state.document_path == repo.path / "tree.svg"
             await press(pilot, "e", "escape")
             assert controller.state.baseline is baseline and controller.dirty
-            await press(pilot, "e")
+            await open_export(pilot)
             await pilot.click("#svg-export-cancel")
             await pilot.pause()
             assert not isinstance(app.screen, SvgExportScreen)
@@ -70,7 +70,7 @@ def test_replacement_confirmation_detects_intervening_change(
     async def journey() -> None:
         app = TreestampApp(editor)
         async with app.run_test() as pilot:
-            await press(pilot, "e")
+            await open_export(pilot)
             screen = app.screen
             assert isinstance(screen, SvgExportScreen)
             field = screen.query_one(Input)
@@ -92,10 +92,10 @@ def test_replacement_confirmation_detects_intervening_change(
             await press(pilot, "n")
             assert app.screen is screen and field.value == "copy.svg"
             await pilot.click("#svg-export-save")
-            await press(pilot, "y")
+            await press(pilot, "y", "n")
             assert not isinstance(app.screen, SvgExportScreen)
             assert parse_artifact(repo.read_bytes("copy.svg")) is not None
-            assert editor.state.document_path is None
+            assert editor.state.document_path == repo.path / "copy.svg"
 
     asyncio.run(journey())
 
@@ -110,7 +110,7 @@ def test_invalid_export_keeps_destination_and_dialog(
     async def journey() -> None:
         app = TreestampApp(controller)
         async with app.run_test() as pilot:
-            await press(pilot, "e")
+            await open_export(pilot)
             screen = app.screen
             assert isinstance(screen, SvgExportScreen)
             screen.query_one(Input).value = destination
@@ -140,7 +140,7 @@ def test_copy_svg_uses_complete_source_and_honest_terminal_status(
     async def journey() -> None:
         app = TreestampApp(editor)
         async with app.run_test() as pilot:
-            await press(pilot, "e")
+            await open_export(pilot)
             app.screen.query_one(Input).value = ""
             await pilot.click("#svg-export-copy")
             await pilot.pause()
@@ -165,7 +165,7 @@ def test_clipboard_failure_retains_export_dialog(
     async def journey() -> None:
         app = TreestampApp(editor)
         async with app.run_test() as pilot:
-            await press(pilot, "e")
+            await open_export(pilot)
             screen = app.screen
             await pilot.click("#svg-export-copy")
             await pilot.pause()
@@ -196,13 +196,13 @@ def test_terminal_transport_limit_offers_file_save(
     async def journey() -> None:
         app = TreestampApp(editor)
         async with app.run_test() as pilot:
-            await press(pilot, "e")
+            await open_export(pilot)
             screen = app.screen
             await pilot.click("#svg-export-copy")
             await pilot.pause()
             assert app.screen is screen
             message = rendered_text(screen.query_one("#svg-export-error", Static))
-            assert "transport limit" in message and "Save SVG" in message
+            assert "transport limit" in message and "Save" in message
 
     asyncio.run(journey())
 
@@ -219,7 +219,7 @@ def test_startup_can_load_svg_and_default_destination_avoids_source(repo: Repo) 
             assert controller.state.source_format == "svg"
             assert "SVG" in rendered_text(app.document_controls)
             assert "treestamp.svg" in rendered_text(app.document_controls)
-            await press(pilot, "e")
+            await open_export(pilot)
             assert isinstance(app.screen, SvgExportScreen)
             assert app.screen.query_one(Input).value == ""
 
@@ -232,8 +232,8 @@ def test_new_tree_exports_adaptive_svg_without_a_theme_selection(
     async def journey() -> None:
         app = TreestampApp(editor)
         async with app.run_test() as pilot:
-            await press(pilot, "e")
-            assert "Export SVG — Adaptive" in " ".join(
+            await open_export(pilot)
+            assert "Export SVG" in " ".join(
                 rendered_text(widget) for widget in app.screen.query(Static)
             )
             await pilot.click("#svg-export-save")
@@ -242,7 +242,10 @@ def test_new_tree_exports_adaptive_svg_without_a_theme_selection(
             artifact = parse_artifact(source)
             assert artifact.appearance.theme == "adaptive"
             assert b"@media (prefers-color-scheme: dark)" in source
-            assert editor.state.document_path is None
+            assert (
+                editor.state.document_path
+                == editor.state.snapshot.repo / "treestamp.svg"
+            )
 
     asyncio.run(journey())
 
@@ -269,7 +272,7 @@ def test_export_dialog_avoids_and_rejects_source_alias(
     async def journey() -> None:
         app = TreestampApp(controller)
         async with app.run_test() as pilot:
-            await press(pilot, "e")
+            await open_export(pilot)
             screen = app.screen
             assert isinstance(screen, SvgExportScreen)
             field = screen.query_one(Input)

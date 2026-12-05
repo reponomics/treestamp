@@ -1,64 +1,57 @@
-"""Save a new SVG, then insert its image reference without changing the index."""
+"""Insert a reference to an already saved SVG without changing Git or the SVG."""
 
 from __future__ import annotations
 
+import html
 import os
-from dataclasses import replace
-from typing import TYPE_CHECKING
+import re
+from typing import TYPE_CHECKING, Literal
 from urllib.parse import quote
 
-from treestamp.document import _check_current, prepare_text_insertion, publish_write
-from treestamp.errors import MarkerError, TreestampError
+from treestamp.document import _read_snapshot, prepare_text_insertion, publish_write
+from treestamp.errors import MarkerError
 
 if TYPE_CHECKING:
     from treestamp.document import DocumentSnapshot
     from treestamp.editor import EditorController
 
+ImageSyntax = Literal["picture", "markdown", "html"]
+
 
 class SvgInsertion:
-    """Retain a successful SVG save when the subsequent document write fails."""
+    """Keep the saved artifact independent of optional document insertion."""
 
-    def __init__(self, editor: EditorController, path: str) -> None:
+    def __init__(self, editor: EditorController, saved: DocumentSnapshot) -> None:
         self.editor = editor
-        # No replacement confirmation: this workflow always requires a new path.
-        self.prepared = editor.prepare_svg_export(path)
-        self.saved: DocumentSnapshot | None = None
+        self.saved = saved
+        self.alt_text = "Project structure"
+        self.syntax: ImageSyntax = "picture"
 
-    def image_link(self, document: DocumentSnapshot) -> str:
-        relative = os.path.relpath(self.prepared.path, document.path.parent)
+    def image_link(
+        self, document: DocumentSnapshot, syntax: ImageSyntax | None = None
+    ) -> str:
+        relative = os.path.relpath(self.saved.path, document.path.parent)
         url = quote(relative.replace(os.sep, "/"), safe="/")
-        return f"![Project structure]({url})"
+        syntax = syntax or self.syntax
+        # Keep each reference on one source line, including pasted alt text.
+        alt = self.alt_text.replace("\r", " ").replace("\n", " ")
+        if syntax == "markdown":
+            alt = re.sub(r"([\\`*_{}\[\]<>()!#&])", r"\\\1", alt)
+            return f"![{alt}]({url})"
+        image = f'<img src="{url}" alt="{html.escape(alt, quote=True)}" />'
+        return f"<picture>{image}</picture>" if syntax == "picture" else image
 
     def insert(self, document: DocumentSnapshot, line: int) -> str:
-        try:
-            self._publish(document, line)
-        except (TreestampError, OSError, ValueError) as exc:
-            if self.saved is not None:
-                raise MarkerError(
-                    f"SVG was saved to {self.saved.path}; "
-                    f"image link not inserted: {exc}"
-                ) from exc
-            raise
-        return "Saved SVG and inserted image link. Nothing staged."
-
-    def _publish(self, document: DocumentSnapshot, line: int) -> None:
-        prepared_link = prepare_text_insertion(
+        if _read_snapshot(self.saved.path) != self.saved:
+            raise MarkerError("Saved SVG changed; export it again before inserting")
+        prepared = prepare_text_insertion(
             self.image_link(document) + "\n",
             document,
             line,
             repository=self.editor.state.snapshot.repo,
         )
-        # Catch a stale document before creating an SVG. Publication checks again.
-        _check_current(prepared_link)
-        if self.saved is None:
-            self.saved = publish_write(self.prepared)
-            self.editor.accept_svg_save(self.saved)
-        else:
-            # A retry writes only the image link, and never overwrites a changed SVG.
-            _check_current(replace(self.prepared, previous=self.saved, create=False))
-        publish_write(prepared_link)
+        publish_write(prepared)
+        return f"Saved SVG: {self.saved.path}. Inserted image in {document.path.name}."
 
-    def cancelled_message(self) -> str | None:
-        if self.saved is None:
-            return None
-        return f"Saved SVG: {self.saved.path}. Image link not inserted. Nothing staged."
+    def cancelled_message(self) -> str:
+        return f"Saved SVG: {self.saved.path}. Image not inserted."

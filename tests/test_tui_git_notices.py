@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 
 import pytest
-from textual.widgets import DirectoryTree, Input, Static
+from textual.widgets import DirectoryTree, Static
 
 from treestamp.cli_inputs import read_source
 from treestamp.document import write_document
@@ -15,11 +15,11 @@ from treestamp.git_status import STRUCTURAL_CHANGES_NOTICE, UNTRACKED_DOCUMENT_N
 from treestamp.gitio import capture_snapshot
 from treestamp.model import Settings
 from treestamp.tui import TreestampApp
-from treestamp.tui_insert import InsertLineScreen
+from treestamp.tui_insert import InsertDocumentScreen, InsertLineScreen
 
 from .conftest import Repo
 from .test_editor import make_editor
-from .tui_support import press, rendered_text
+from .tui_support import open_export, press, rendered_text, select_document
 
 
 @pytest.fixture
@@ -99,10 +99,9 @@ def test_deleted_tracked_file_stays_in_tree_but_not_picker(
             assert all(
                 child.data and child.data.path != path for child in tree.root.children
             )
-            field = app.screen.query_one(Input)
-            field.value = "readme"
-            field.focus()
-            await press(pilot, "enter")
+            assert isinstance(app.screen, InsertDocumentScreen)
+            app.screen.choose(path)
+            await pilot.pause()
             assert "does not exist" in rendered_text(
                 app.screen.query_one("#insert-document-error", Static)
             )
@@ -142,10 +141,7 @@ def test_picker_filters_ignored_directories_but_keeps_tracked_children(
             directory.expand()
             await pilot.pause()
             assert {c.data.path for c in directory.children if c.data} == {tracked}
-            field = app.screen.query_one(Input)
-            field.value = untracked.name
-            field.focus()
-            await press(pilot, "enter")
+            await select_document(pilot, untracked.name)
             assert isinstance(app.screen, InsertLineScreen)
             assert (
                 rendered_text(app.screen.query_one("#insert-tracking-notice", Static))
@@ -200,12 +196,9 @@ def test_untracked_svg_save_emits_document_notice(
     async def journey() -> None:
         app = TreestampApp(editor)
         async with app.run_test(notifications=True) as pilot:
-            await press(pilot, "e")
-            await pilot.click("#svg-export-insert")
-            await pilot.pause()
-            field = app.screen.query_one(Input)
-            field.value = "guide.md"
-            field.focus()
+            await open_export(pilot)
+            await press(pilot, "enter", "y")
+            await select_document(pilot, "guide.md")
             await press(pilot, "enter", "enter")
             assert editor.state.source_format == "svg"
             assert any(
@@ -260,17 +253,25 @@ def test_structural_notice_uses_selected_root(repo: Repo) -> None:
     asyncio.run(journey())
 
 
-def test_standalone_svg_save_notifies_without_adopting_source(
+def test_standalone_svg_save_notifies_and_adopts_for_new_tree(
     editor: EditorController,
 ) -> None:
     async def journey() -> None:
         app = TreestampApp(editor)
         async with app.run_test(notifications=True) as pilot:
-            await press(pilot, "e", "enter")
-            assert editor.state.document_path is None
-            assert any(
-                n.message == UNTRACKED_DOCUMENT_NOTICE and n.title == "treestamp.svg"
-                for n in app._notifications
+            await open_export(pilot)
+            await press(pilot, "enter", "n")
+            assert (
+                editor.state.document_path
+                == editor.state.snapshot.repo / "treestamp.svg"
+            )
+            assert (
+                sum(
+                    n.message == UNTRACKED_DOCUMENT_NOTICE
+                    and n.title == "treestamp.svg"
+                    for n in app._notifications
+                )
+                == 1
             )
 
     asyncio.run(journey())
