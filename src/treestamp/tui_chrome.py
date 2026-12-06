@@ -50,7 +50,7 @@ class EditorFooter(Footer):
 HELP = (
     "Edit your tree, then write, copy, or print the complete treestamp.",
     "The tree describes the staged file structure.",
-    "The captured tree stays fixed for this editing session.",
+    "SVG export can add its new path with your approval; other paths stay fixed.",
     "",
     "NAVIGATE",
     "Up / Down       Select an entry",

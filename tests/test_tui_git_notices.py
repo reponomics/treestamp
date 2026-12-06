@@ -197,7 +197,7 @@ def test_untracked_svg_save_emits_document_notice(
         app = TreestampApp(editor)
         async with app.run_test(notifications=True) as pilot:
             await open_export(pilot)
-            await press(pilot, "enter", "y")
+            await press(pilot, "enter", "n", "y")
             await select_document(pilot, "guide.md")
             await press(pilot, "enter", "enter")
             assert editor.state.source_format == "svg"
@@ -260,7 +260,7 @@ def test_standalone_svg_save_notifies_and_adopts_for_new_tree(
         app = TreestampApp(editor)
         async with app.run_test(notifications=True) as pilot:
             await open_export(pilot)
-            await press(pilot, "enter", "n")
+            await press(pilot, "enter", "n", "n")
             assert (
                 editor.state.document_path
                 == editor.state.snapshot.repo / "treestamp.svg"
@@ -289,7 +289,7 @@ def test_untracked_destinations_outside_tree_root_do_not_emit_tree_notice(
         app = TreestampApp(editor)
         async with app.run_test(notifications=True) as pilot:
             await open_export(pilot)
-            await press(pilot, "enter", "y")
+            await press(pilot, "enter", "n", "y")
             assert not any(
                 n.message == UNTRACKED_DOCUMENT_NOTICE for n in app._notifications
             )
@@ -297,5 +297,43 @@ def test_untracked_destinations_outside_tree_root_do_not_emit_tree_notice(
             await press(pilot, "enter")
             assert isinstance(app.screen, InsertLineScreen)
             assert not list(app.screen.query("#insert-tracking-notice"))
+
+    asyncio.run(journey())
+
+
+@pytest.mark.parametrize("standalone", [False, True])
+def test_updated_svg_with_failed_staging_does_not_claim_path_is_absent(
+    repo: Repo,
+    editor: EditorController,
+    monkeypatch: pytest.MonkeyPatch,
+    standalone: bool,
+) -> None:
+    from treestamp.svg_staging import SvgStaging
+    from treestamp.tui_export import SvgExportScreen
+
+    def fail(self: SvgStaging) -> None:
+        raise GitEnvironmentError("index locked")
+
+    monkeypatch.setattr(SvgStaging, "stage", fail)
+
+    async def journey() -> None:
+        app = TreestampApp(editor)
+        async with app.run_test(notifications=True) as pilot:
+            if standalone:
+                app.push_screen(SvgExportScreen(editor, lambda *_: "SVG copied"))
+                await pilot.pause()
+                await pilot.click("#svg-theme-next")
+                await pilot.pause()
+                await pilot.click("#svg-action-save")
+                await pilot.pause()
+            else:
+                await open_export(pilot)
+            await press(pilot, "enter", "y", "y", "n", "n")
+            assert editor.state.session.entry("treestamp.svg") is not None
+            assert "treestamp.svg" not in repo.git("ls-files").splitlines()
+            assert not any(
+                n.message == UNTRACKED_DOCUMENT_NOTICE and n.title == "treestamp.svg"
+                for n in app._notifications
+            )
 
     asyncio.run(journey())

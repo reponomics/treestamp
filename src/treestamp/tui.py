@@ -188,7 +188,10 @@ class TreestampApp(App[bool]):
         if path is None or not path.is_relative_to(self.editor.state.snapshot.root):
             return
         relative = path.relative_to(repository).as_posix()
-        if relative in status.tracked:
+        captured = self.editor.state.session.entry(
+            path.relative_to(self.editor.state.snapshot.root).as_posix()
+        )
+        if relative in status.tracked or captured is not None:
             self._notified_untracked.discard(relative)
         elif relative not in self._notified_untracked:
             self.notify(
@@ -454,6 +457,10 @@ class TreestampApp(App[bool]):
         )
 
     async def _after_export(self, message: str | None) -> None:
+        selected = self.cursor.path
+        self.session = self.editor.state.session
+        self.cursor.session = self.session
+        self.cursor.repair(selected)
         await self.refresh_tree(message or "SVG export cancelled; draft retained.")
         self._notify_repository_state()
 

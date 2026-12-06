@@ -45,6 +45,8 @@ async def open_export(pilot: Pilot[bool]) -> None:
     await press(pilot, "e")
     assert await pilot.click("#svg-theme-next")
     await pilot.pause()
+    assert await pilot.click("#svg-action-save")
+    await pilot.pause()
 
 
 async def select_document(pilot: Pilot[bool], path: str) -> None:

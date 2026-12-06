@@ -29,7 +29,7 @@ class SvgLinkScreen(ModalScreen[str | None]):
                       border: round $accent; background: $surface; }
     #svg-link-panel Static { height: auto; }
     #svg-link-options { height: 1fr; margin: 1 0; }
-    #svg-link-syntax { height: 1; layout: horizontal; border: none; padding: 0; }
+    #svg-link-syntax { height: auto; border: none; padding: 0; }
     #svg-link-syntax RadioButton { width: 1fr; }
     #svg-link-syntax { margin-bottom: 1; }
     .svg-syntax-preview { border: round $border; padding: 0 1;
@@ -59,22 +59,34 @@ class SvgLinkScreen(ModalScreen[str | None]):
                 yield Static("Image syntax", markup=False)
                 with RadioSet(id="svg-link-syntax"):
                     for syntax, label in (
-                        ("picture", "Picture"),
-                        ("markdown", "Markdown"),
-                        ("html", "HTML image"),
+                        ("picture", "HTML Picture"),
+                        ("markdown", "Simple Markdown"),
+                        ("html", "HTML Image"),
                     ):
                         yield RadioButton(
                             label,
                             value=self.operation.syntax == syntax,
                             id=f"syntax-{syntax}",
                         )
-                for syntax in ("picture", "markdown", "html"):
+                for syntax, helper in (
+                    ("picture", "Renders the SVG without making it a clickable link"),
+                    (
+                        "markdown",
+                        "Renders the SVG as a clickable link to the image file",
+                    ),
+                    ("html", "Renders the SVG in an img tag as a clickable link"),
+                ):
+                    yield Static(helper, markup=False, id=f"helper-{syntax}")
                     yield Static(
                         "",
                         markup=False,
                         id=f"preview-{syntax}",
                         classes="svg-syntax-preview",
                     )
+                yield Static(
+                    "All three forms are accepted by GitHub’s Markdown renderer.",
+                    markup=False,
+                )
             with Horizontal(id="svg-link-actions"):
                 yield Button("Choose line", variant="primary", id="svg-link-next")
                 yield Button("Esc Back", id="svg-link-back")
@@ -91,9 +103,9 @@ class SvgLinkScreen(ModalScreen[str | None]):
         for syntax in ("picture", "markdown", "html"):
             preview = self.query_one(f"#preview-{syntax}", Static)
             preview.border_title = {
-                "picture": "Picture",
-                "markdown": "Markdown",
-                "html": "HTML image",
+                "picture": "HTML Picture",
+                "markdown": "Simple Markdown",
+                "html": "HTML Image",
             }[syntax]
             preview.set_class(self.operation.syntax == syntax, "chosen")
             preview.update(safe_text(self.operation.image_link(self.document, syntax)))
@@ -101,6 +113,7 @@ class SvgLinkScreen(ModalScreen[str | None]):
     def on_radio_set_changed(self, event: RadioSet.Changed) -> None:
         self.operation.syntax = ("picture", "markdown", "html")[event.index]
         self.update_previews()
+        self.query_one(f"#preview-{self.operation.syntax}").scroll_visible()
 
     def on_input_submitted(self, event: Input.Submitted) -> None:
         event.stop()

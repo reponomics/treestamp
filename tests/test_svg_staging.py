@@ -149,7 +149,7 @@ def test_failed_stage_retains_completed_update_and_can_retry(
     export.update_saved()
     saved, session = export.saved, editor.state.session
     lock = repo.path / ".git/index.lock"
-    lock.write_text("locked")
+    lock.write_text("locked", encoding="utf-8")
     with pytest.raises(GitEnvironmentError, match="index.lock"):
         export.stage()
     assert export.saved is saved
@@ -171,7 +171,7 @@ def test_external_change_stops_replacement_and_staging(
     export = operation(editor)
     session = editor.state.session
     if change == "edit":
-        export.saved.path.write_text("external")
+        export.saved.path.write_text("external", encoding="utf-8")
     elif change == "delete":
         export.saved.path.unlink()
     else:
@@ -182,7 +182,7 @@ def test_external_change_stops_replacement_and_staging(
     assert editor.state.session is session
     assert "tree.svg" not in repo.git("ls-files").splitlines()
     if change == "edit":
-        assert export.saved.path.read_text() == "external"
+        assert export.saved.path.read_text(encoding="utf-8") == "external"
     elif change == "delete":
         assert not export.saved.path.exists()
     else:
@@ -229,14 +229,14 @@ def test_external_change_during_blob_preparation_does_not_stage(
     def change(repository: Path, *args: str, input_bytes: bytes | None = None) -> bytes:
         result = git(repository, *args, input_bytes=input_bytes)
         if args[0] == "hash-object":
-            export.saved.path.write_text("external")
+            export.saved.path.write_text("external", encoding="utf-8")
         return result
 
     monkeypatch.setattr(staging_module, "_git", change)
     with pytest.raises(MarkerError, match="changed externally"):
         export.stage()
     assert "tree.svg" not in repo.git("ls-files").splitlines()
-    assert export.saved.path.read_text() == "external"
+    assert export.saved.path.read_text(encoding="utf-8") == "external"
 
 
 def test_stage_rejects_newly_ignored_svg(repo: Repo) -> None:

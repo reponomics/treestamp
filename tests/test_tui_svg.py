@@ -37,9 +37,9 @@ def test_export_save_and_cancel_preserve_source_and_dirty_state(repo: Repo) -> N
             screen = app.screen
             assert isinstance(screen, SvgExportScreen)
             screen.query_one(Input).value = "copy.svg"
-            await press(pilot, "enter", "n")
+            await press(pilot, "enter", "n", "n")
             assert not isinstance(app.screen, SvgExportScreen)
-            assert "Saved SVG:" in rendered_text(app.status_widget)
+            assert "Saved SVG to" in rendered_text(app.status_widget)
             assert (
                 parse_artifact(repo.read_bytes("copy.svg")).document
                 == controller.document()
@@ -141,7 +141,7 @@ def test_copy_svg_uses_complete_source_and_honest_terminal_status(
         app = TreestampApp(editor)
         async with app.run_test() as pilot:
             await open_export(pilot)
-            app.screen.query_one(Input).value = ""
+            await press(pilot, "escape")
             await pilot.click("#svg-export-copy")
             await pilot.pause()
             assert not isinstance(app.screen, SvgExportScreen)
@@ -167,11 +167,12 @@ def test_clipboard_failure_retains_export_dialog(
         async with app.run_test() as pilot:
             await open_export(pilot)
             screen = app.screen
+            await press(pilot, "escape")
             await pilot.click("#svg-export-copy")
             await pilot.pause()
             assert app.screen is screen
             assert "clipboard unavailable" in rendered_text(
-                screen.query_one("#svg-export-error", Static)
+                screen.query_one("#svg-action-error", Static)
             )
             assert screen.query_one(Input).value == "treestamp.svg"
 
@@ -198,10 +199,11 @@ def test_terminal_transport_limit_offers_file_save(
         async with app.run_test() as pilot:
             await open_export(pilot)
             screen = app.screen
+            await press(pilot, "escape")
             await pilot.click("#svg-export-copy")
             await pilot.pause()
             assert app.screen is screen
-            message = rendered_text(screen.query_one("#svg-export-error", Static))
+            message = rendered_text(screen.query_one("#svg-action-error", Static))
             assert "transport limit" in message and "Save" in message
 
     asyncio.run(journey())
@@ -301,3 +303,39 @@ def test_export_dialog_has_no_uninspectable_suggestion(
     monkeypatch.setattr("treestamp.tui_export.is_source_destination", denied)
     screen = SvgExportScreen(controller, lambda text, kind: "copied")
     assert screen.initial == ""
+
+
+def test_copy_from_action_choice_never_opens_destination_picker(
+    repo: Repo, editor: EditorController
+) -> None:
+    sent: list[str] = []
+    results: list[str | None] = []
+    original = editor.document()
+
+    async def journey() -> None:
+        app = TreestampApp(editor)
+        async with app.run_test() as pilot:
+            screen = SvgExportScreen(
+                editor, lambda text, kind: sent.append(text) or "Copied"
+            )
+            app.push_screen(screen, results.append)
+            await pilot.pause()
+            assert screen.query_one("#svg-theme-step").display
+            assert not screen.query_one("#svg-action-step").display
+            assert not screen.query_one("#svg-save-step").display
+            assert await pilot.click("#theme-dark")
+            assert await pilot.click("#svg-theme-next")
+            await pilot.pause()
+            assert screen.query_one("#svg-action-step").display
+            assert not screen.query_one("#svg-save-step").display
+            assert await pilot.click("#svg-export-copy")
+            await pilot.pause()
+            assert len(app.screen_stack) == 1
+            assert results == ["SVG copied"]
+            assert len(sent) == 1
+            assert parse_artifact(sent[0].encode()).appearance.theme == "dark"
+            assert editor.document() == original
+            assert editor.state.document_path is None
+            assert not (repo.path / "treestamp.svg").exists()
+
+    asyncio.run(journey())
