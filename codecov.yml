@@ -1,10 +1,23 @@
-# Codecov reports coverage only. `make cov` and `make web-cov` enforce the
-# minimum in CI; see docs/testing.md. Codecov's status checks are informational.
+# See docs/testing.md for coverage scope and enforcement.
+codecov:
+  notify:
+    # coverage.yml uploads the core and hosted reports separately.
+    after_n_builds: 2
+
 coverage:
   status:
     project:
-      default:
-        informational: true
+      default: false
+      total:
+        target: 95%
+        threshold: 0%
+        informational: false
+        if_not_found: failure
+      change:
+        target: auto
+        threshold: 1%
+        informational: false
+        if_not_found: failure
     patch:
       default:
         informational: true
@@ -16,10 +29,10 @@ comment:
 flags:
   core:
     paths: [src/treestamp/]
-    carryforward: true
+    carryforward: false
   web:
     paths: [web/src/treestamp_web/]
-    carryforward: true
+    carryforward: false
 
 # The hosted editor's report is generated from web/ and lists files as
 # src/treestamp_web/...; map them to their repository paths.
