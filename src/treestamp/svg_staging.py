@@ -7,11 +7,12 @@ from typing import TYPE_CHECKING
 
 from treestamp.artifacts import prepare_svg_export
 from treestamp.codec import render_tree
-from treestamp.document import Document, _read_snapshot, publish_write
+from treestamp.document import _read_snapshot, publish_write
+from treestamp.editor import _document
 from treestamp.errors import MarkerError
 from treestamp.git_status import repository_status
 from treestamp.gitio import _git, document_path
-from treestamp.model import Entry, build_tree, repo_path
+from treestamp.model import Entry, build_tree
 from treestamp.session import TreeSession
 
 if TYPE_CHECKING:
@@ -19,16 +20,6 @@ if TYPE_CHECKING:
     from treestamp.editor import EditorController
     from treestamp.gitio import Snapshot
     from treestamp.svg_metadata import SvgAppearance
-
-
-def _document(session: TreeSession) -> Document:
-    return Document(
-        session.printed_tree(),
-        session.settings,
-        frozenset(
-            repo_path(path, session.settings.root) for path in session.saved_hidden()
-        ),
-    )
 
 
 class SvgStaging:

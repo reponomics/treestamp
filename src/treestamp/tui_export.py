@@ -20,7 +20,7 @@ from textual.widgets import (
 from treestamp.artifacts import capture_export_destination, is_source_destination
 from treestamp.document import publish_write
 from treestamp.errors import TreestampError
-from treestamp.git_status import UNTRACKED_DOCUMENT_NOTICE, repository_status
+from treestamp.git_status import repository_status
 from treestamp.gitio import document_path
 from treestamp.svg_insertion import SvgInsertion
 from treestamp.svg_staging import SvgStaging
@@ -60,7 +60,7 @@ class SvgExportScreen(FlowScreen[str | None]):
         editor: EditorController,
         copy: Callable[[str, str], str],
         *,
-        on_saved: Callable[[], None] | None = None,
+        on_saved: Callable[[], None],
     ) -> None:
         super().__init__()
         self.editor = editor
@@ -380,10 +380,7 @@ class SvgExportScreen(FlowScreen[str | None]):
 
     def offer_insertion(self) -> None:
         assert self.saved is not None
-        if self.on_saved is not None:
-            self.on_saved()
-        else:
-            self.notify_saved(self.saved)
+        self.on_saved()
         self.app.push_screen(
             AddImageScreen(
                 self.outcome,
@@ -394,22 +391,6 @@ class SvgExportScreen(FlowScreen[str | None]):
             ),
             self.after_save,
         )
-
-    def notify_saved(self, saved: DocumentSnapshot) -> None:
-        if not saved.path.is_relative_to(self.editor.state.snapshot.root):
-            return
-        relative_to_root = saved.path.relative_to(self.editor.state.snapshot.root)
-        if self.editor.state.session.entry(relative_to_root.as_posix()) is not None:
-            return
-        try:
-            repository = self.editor.state.snapshot.repo
-            relative = saved.path.relative_to(repository).as_posix()
-            if relative not in repository_status(repository).tracked:
-                self.notify(
-                    UNTRACKED_DOCUMENT_NOTICE, title=safe_text(relative), timeout=10
-                )
-        except (TreestampError, OSError) as exc:
-            self.notify(safe_text(f"Cannot inspect Git status: {exc}"), timeout=8)
 
     def after_save(self, accepted: bool | None) -> None:
         assert self.operation is not None

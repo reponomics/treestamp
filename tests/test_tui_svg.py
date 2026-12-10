@@ -296,7 +296,9 @@ def test_export_dialog_has_no_uninspectable_suggestion(
         raise PermissionError("cannot inspect identity")
 
     monkeypatch.setattr("treestamp.tui_export.is_source_destination", denied)
-    screen = SvgExportScreen(controller, lambda text, kind: "copied")
+    screen = SvgExportScreen(
+        controller, lambda text, kind: "copied", on_saved=lambda: None
+    )
     assert screen.initial == ""
 
 
@@ -311,7 +313,9 @@ def test_copy_from_action_choice_never_opens_destination_picker(
         app = TreestampApp(editor)
         async with app.run_test() as pilot:
             screen = SvgExportScreen(
-                editor, lambda text, kind: sent.append(text) or "Copied"
+                editor,
+                lambda text, kind: sent.append(text) or "Copied",
+                on_saved=app._notify_repository_state,
             )
             app.push_screen(screen, results.append)
             await pilot.pause()

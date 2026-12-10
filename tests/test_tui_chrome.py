@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import asyncio
+from unittest.mock import Mock
 
 import pytest
 from rich.cells import cell_len
 from textual.command import CommandPalette
 from textual.pilot import Pilot
+from textual.timer import Timer
 from textual.widgets import Footer, Header, Input
 from textual.widgets._footer import FooterKey
 
@@ -30,7 +32,7 @@ async def search_commands(pilot: Pilot[bool], query: str) -> None:
     await pilot.pause()
 
 
-def assert_footer_actions_fit(app: TreestampApp, *, loaded: bool) -> None:
+def assert_chrome_fits(app: TreestampApp) -> None:
     footer = app.query_one(Footer)
     keys = list(footer.query(FooterKey))
     expected = {
@@ -57,6 +59,9 @@ def assert_footer_actions_fit(app: TreestampApp, *, loaded: bool) -> None:
             not key.region.overlaps(other.region) for other in keys if other is not key
         )
     assert footer.region.y >= app.tree_view.region.bottom
+    assert app.save_state.region.right <= app.size.width
+    assert cell_len(rendered_text(app.save_state)) <= app.save_state.size.width
+    assert app.tree_view.size.height >= len(app.tree_view.children)
 
 
 async def click_footer_key(pilot: Pilot[bool], key: str) -> None:
@@ -239,28 +244,6 @@ def test_footer_preview_is_clickable_and_restores_tree_focus(
     asyncio.run(journey())
 
 
-@pytest.mark.parametrize("loaded", [False, True])
-@pytest.mark.parametrize("size", [(60, 16), (80, 24), (120, 30)])
-def test_header_and_footer_actions_fit_a_small_terminal(
-    editor: EditorController, loaded: bool, size: tuple[int, int]
-) -> None:
-    if loaded:
-        destination = editor.state.root / "tree.md"
-        write_document(editor.document(), destination, create=True)
-        editor.adopt(editor.prepare_load(destination.name))
-
-    async def journey() -> None:
-        app = TreestampApp(editor)
-        async with app.run_test(size=size) as pilot:
-            await pilot.pause()
-            assert_footer_actions_fit(app, loaded=loaded)
-            assert app.save_state.region.right <= size[0]
-            assert cell_len(rendered_text(app.save_state)) <= app.save_state.size.width
-            assert app.tree_view.size.height >= len(app.tree_view.children)
-
-    asyncio.run(journey())
-
-
 def test_failed_write_retains_unsaved_header_state(editor: EditorController) -> None:
     destination = editor.state.root / "tree.md"
     write_document(editor.document(), destination, create=True)
@@ -330,7 +313,7 @@ def test_header_menu_opens_commands_without_editing(editor: EditorController) ->
 
 
 @pytest.mark.parametrize("loaded", [False, True])
-def test_footer_reflows_during_resize_without_losing_actions(
+def test_header_and_footer_fit_and_reflow_without_losing_actions(
     editor: EditorController, loaded: bool
 ) -> None:
     if loaded:
@@ -340,14 +323,16 @@ def test_footer_reflows_during_resize_without_losing_actions(
 
     async def journey() -> None:
         app = TreestampApp(editor)
-        async with app.run_test(size=(120, 30)) as pilot:
+        async with app.run_test(size=(60, 16)) as pilot:
+            await pilot.pause()
+            assert_chrome_fits(app)
             await press(pilot, "end")
             selected = app.cursor.path
             before = app.session.state()
-            for width, height in ((60, 16), (80, 24), (120, 30)):
+            for width, height in ((80, 24), (120, 30), (60, 16)):
                 await pilot.resize_terminal(width, height)
                 await pilot.pause()
-                assert_footer_actions_fit(app, loaded=loaded)
+                assert_chrome_fits(app)
                 assert app.cursor.path == selected
                 assert app.tree_view.has_focus
                 assert app.session.state() == before
@@ -451,18 +436,28 @@ def test_footer_names_outputs_and_changes_insert_to_save(
 
 
 def test_error_survives_navigation_and_an_earlier_success_timer(
-    editor: EditorController,
+    editor: EditorController, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     async def journey() -> None:
         app = TreestampApp(editor)
         async with app.run_test() as pilot:
+            first, replacement, final = (Mock(spec=Timer) for _ in range(3))
+            schedule = Mock(side_effect=[first, replacement, final])
+            monkeypatch.setattr(app, "set_timer", schedule)
             app._set_status("Saved")
+            app._set_status("Copied")
+            first.stop.assert_called_once_with()
+            replacement.stop.assert_not_called()
             app._set_status("Write failed: file changed", error=True)
+            replacement.stop.assert_called_once_with()
             await press(pilot, "down")
-            await pilot.pause(6.1)
             assert rendered_text(app.status_widget) == "Write failed: file changed"
+            assert schedule.call_count == 2
             app._set_status("Saved")
-            await pilot.pause(6.1)
+            final.stop.assert_not_called()
+            expire = schedule.call_args.args[1]
+            expire()
+            final.stop.assert_called_once_with()
             assert not app.status_widget.display
 
     asyncio.run(journey())

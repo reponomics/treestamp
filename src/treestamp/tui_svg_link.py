@@ -17,7 +17,14 @@ if TYPE_CHECKING:
     from textual.binding import BindingType
 
     from treestamp.document import DocumentSnapshot
-    from treestamp.svg_insertion import SvgInsertion
+    from treestamp.svg_insertion import ImageSyntax, SvgInsertion
+
+
+SYNTAX_OPTIONS: tuple[tuple[ImageSyntax, str, str], ...] = (
+    ("picture", "Picture (HTML)", "Display-only image on GitHub."),
+    ("markdown", "Markdown", "Clickable image on GitHub."),
+    ("html", "Image (HTML)", "HTML image, clickable on GitHub."),
+)
 
 
 class SvgLinkScreen(FlowScreen[str | None]):
@@ -53,38 +60,22 @@ class SvgLinkScreen(FlowScreen[str | None]):
                 yield Input(self.operation.alt_text, id="svg-alt-text", compact=True)
                 yield Static("Image format", markup=False)
                 with RadioSet(id="svg-link-syntax", compact=True):
-                    for syntax, label in (
-                        ("picture", "Picture (HTML)"),
-                        ("markdown", "Markdown"),
-                        ("html", "Image (HTML)"),
-                    ):
+                    for syntax, label, _ in SYNTAX_OPTIONS:
                         yield RadioButton(
                             label,
                             value=self.operation.syntax == syntax,
                             id=f"syntax-{syntax}",
                             compact=True,
                         )
-                for syntax, helper in (
-                    ("picture", "Display-only image on GitHub."),
-                    ("markdown", "Clickable image on GitHub."),
-                    ("html", "HTML image, clickable on GitHub."),
-                ):
-                    description = Static(
-                        helper,
-                        markup=False,
-                        id=f"helper-{syntax}",
-                        classes="svg-syntax-helper",
-                    )
-                    description.display = self.operation.syntax == syntax
-                    yield description
-                    preview = Static(
-                        "",
-                        markup=False,
-                        id=f"preview-{syntax}",
-                        classes="svg-syntax-preview",
-                    )
-                    preview.display = self.operation.syntax == syntax
-                    yield preview
+                yield Static(
+                    "", markup=False, id="svg-link-helper", classes="svg-syntax-helper"
+                )
+                yield Static(
+                    "",
+                    markup=False,
+                    id="svg-link-preview",
+                    classes="svg-syntax-preview",
+                )
             with Horizontal(id="svg-link-actions", classes="flow-actions"):
                 yield Button("Back", id="svg-link-back", compact=True)
                 yield Static("", classes="flow-spacer")
@@ -98,23 +89,26 @@ class SvgLinkScreen(FlowScreen[str | None]):
     def on_mount(self) -> None:
         self.query_one(FlowPanel).border_title = "Add SVG image"
         self.query_one(Input).focus()
-        self.update_previews()
+        self.update_preview()
 
     def on_input_changed(self, event: Input.Changed) -> None:
         self.operation.alt_text = event.value
-        self.update_previews()
+        self.update_preview()
 
-    def update_previews(self) -> None:
-        for syntax in ("picture", "markdown", "html"):
-            chosen = self.operation.syntax == syntax
-            self.query_one(f"#helper-{syntax}").display = chosen
-            preview = self.query_one(f"#preview-{syntax}", Static)
-            preview.display = chosen
-            preview.update(safe_text(self.operation.image_link(self.document, syntax)))
+    def update_preview(self) -> None:
+        helper = next(
+            helper
+            for syntax, _, helper in SYNTAX_OPTIONS
+            if syntax == self.operation.syntax
+        )
+        self.query_one("#svg-link-helper", Static).update(helper)
+        self.query_one("#svg-link-preview", Static).update(
+            safe_text(self.operation.image_link(self.document))
+        )
 
     def on_radio_set_changed(self, event: RadioSet.Changed) -> None:
-        self.operation.syntax = ("picture", "markdown", "html")[event.index]
-        self.update_previews()
+        self.operation.syntax = SYNTAX_OPTIONS[event.index][0]
+        self.update_preview()
 
     def on_input_submitted(self, event: Input.Submitted) -> None:
         event.stop()

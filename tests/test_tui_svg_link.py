@@ -37,19 +37,14 @@ def test_selected_image_preview_and_choices_survive_back_navigation(
             await pilot.pause()
             field = screen.query_one(Input)
             assert field.has_focus
-            assert [p.id for p in screen.query(".svg-syntax-preview") if p.display] == [
-                "preview-picture"
-            ]
+            preview = screen.query_one("#svg-link-preview", Static)
+            assert preview.display
+            assert rendered_text(preview) == operation.image_link(document)
             field.value = 'Tree with "quoted" notes'
             assert await pilot.click("#syntax-markdown")
             await pilot.pause()
             assert operation.syntax == "markdown"
-            assert [p.id for p in screen.query(".svg-syntax-preview") if p.display] == [
-                "preview-markdown"
-            ]
-            assert rendered_text(screen.query_one("#preview-markdown", Static)) == (
-                operation.image_link(document)
-            )
+            assert rendered_text(preview) == operation.image_link(document)
             for button in screen.query("#svg-link-actions Button"):
                 assert button.region.intersection(screen.region) == button.region
             field.focus()
