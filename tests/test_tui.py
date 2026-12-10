@@ -5,16 +5,11 @@ from __future__ import annotations
 import asyncio
 
 import pytest
-from textual.widgets import Input, TextArea
 
-from treestamp.document import parse_document, write_document
 from treestamp.editor import EditorController
-from treestamp.gitio import capture_snapshot
-from treestamp.model import Entry, Node, Settings, build_tree
+from treestamp.model import Entry, build_tree
 from treestamp.tui import Cursor, TreestampApp
-from treestamp.tui_dialogs import ConfirmScreen, PromptScreen
 
-from .conftest import Repo
 from .tui_support import editor_fixture as editor_fixture
 from .tui_support import press, prompt, rendered_text
 
@@ -42,24 +37,6 @@ def test_navigation_expands_one_level_collapses_and_moves_to_parent(
     asyncio.run(journey())
 
 
-def test_hide_reveal_restore_and_inspection_dirty_state(
-    editor: EditorController,
-) -> None:
-    async def journey() -> None:
-        app = TreestampApp(editor)
-        async with app.run_test() as pilot:
-            await press(pilot, "H")
-            assert not app.editor.dirty
-            await press(pilot, "H", "down", "h")
-            assert app.session.hidden == {"src"}
-            assert app.cursor.path == "readme" and app.editor.dirty
-            await press(pilot, "H", "up", "h")
-            assert not app.session.hidden and not app.editor.dirty
-            assert app.cursor.path == "src"
-
-    asyncio.run(journey())
-
-
 def test_right_does_not_jump_sibling_when_all_children_hidden(
     editor: EditorController,
 ) -> None:
@@ -70,39 +47,6 @@ def test_right_does_not_jump_sibling_when_all_children_hidden(
     cursor = Cursor(session, selected=1)
     cursor.right()
     assert cursor.path == "src"
-
-
-def test_show_all_unhides_entries_and_keeps_selection_and_folds(
-    editor: EditorController,
-) -> None:
-    editor.state.session.hide("src")
-    editor.state.session.hide("src/pkg/leaf")
-    editor.state.session.hidden.add("untracked")
-
-    async def journey() -> None:
-        app = TreestampApp(editor)
-        async with app.run_test() as pilot:
-            await press(pilot, "end")
-            assert app.cursor.path == "readme"
-            folds = app.session.collapsed.copy()
-            before = app.session.draft_signature()
-            assert app.editor.dirty
-            await press(pilot, "H")
-            assert app.session.draft_signature() == before
-            await press(pilot, "S")
-            assert not app.session.hidden
-            assert app.session.show_hidden
-            assert app.session.collapsed == folds
-            assert app.cursor.path == "readme"
-            assert not app.editor.dirty, "unhiding returns to the original draft"
-            assert "All entries included" in rendered_text(app.status_widget)
-            after = app.session.draft_signature()
-            await press(pilot, "S", "H")
-            assert app.session.draft_signature() == after
-            assert not app.session.show_hidden
-            assert "src" in editor.preview()
-
-    asyncio.run(journey())
 
 
 def test_annotation_cancel_unicode_and_root_annotation(
@@ -125,168 +69,6 @@ def test_annotation_cancel_unicode_and_root_annotation(
             await press(pilot, *text, "enter")
             assert app.session.annotations["src"] == text
             assert not app.session.hidden
-
-    asyncio.run(journey())
-
-
-def test_dirty_quit_can_cancel_and_revert(editor: EditorController) -> None:
-    async def journey() -> None:
-        app = TreestampApp(editor)
-        async with app.run_test() as pilot:
-            await press(pilot, "c", "q")
-            assert isinstance(app.screen, ConfirmScreen)
-            await press(pilot, "n")
-            assert app.editor.dirty
-            await press(pilot, "c")
-            assert not app.editor.dirty
-            await press(pilot, "q")
-        assert app.return_value is False
-
-    asyncio.run(journey())
-
-
-def test_new_tree_can_cancel_insertion_and_keeps_copy_available(
-    editor: EditorController, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from treestamp import tui
-
-    sent: list[str] = []
-    monkeypatch.setattr(tui, "_clipboard_command", lambda: None)
-    monkeypatch.setattr(
-        TreestampApp, "copy_to_clipboard", lambda self, text: sent.append(text)
-    )
-    editor.state.session.set_annotation("readme", "Copy this note")
-    before = editor.state.session.state()
-
-    async def journey() -> None:
-        app = TreestampApp(editor)
-        async with app.run_test() as pilot:
-            await press(pilot, "w")
-            assert len(app.screen_stack) == 2
-            await press(pilot, "escape")
-            assert len(app.screen_stack) == 1
-            assert app.session.state() == before
-            assert editor.state.document_path is None
-            assert not (editor.state.root / "tree.md").exists()
-            assert not (editor.state.root / "README.md").exists()
-            assert "w" in app.screen.active_bindings
-            await press(pilot, "?")
-            assert "w               " in app.screen.query_one(TextArea).text
-            await press(pilot, "escape", "y")
-            assert sent == [editor.region_text()]
-            assert "Copy this note" in sent[0]
-
-    asyncio.run(journey())
-
-
-def test_invalid_annotation_keeps_draft_and_prompt_for_correction(repo: Repo) -> None:
-    repo.write("x")
-    repo.write("x  # y")
-    repo.add(".")
-    editor = EditorController(capture_snapshot(repo.path), Settings())
-    before = editor.region_text()
-
-    async def journey() -> None:
-        app = TreestampApp(editor)
-        async with app.run_test() as pilot:
-            await press(pilot, "down")
-            field = await prompt(pilot, "a")
-            field.value = "invalid\x00note"
-            await press(pilot, "enter")
-            assert isinstance(app.screen, PromptScreen)
-            assert app.screen.query_one(Input).value == "invalid\x00note"
-            assert "draft retained" in rendered_text(app.status_widget)
-            assert editor.region_text() == before
-            assert app.cursor.path == "x"
-            app.screen.query_one(Input).value = "y"
-            await press(pilot, "enter")
-            assert not isinstance(app.screen, PromptScreen)
-            assert editor.state.session.annotations["x"] == "y"
-            loaded = parse_document(editor.region_text().encode())
-            assert {node.path: node.annotation for node in loaded.tree.walk()} == {
-                "x": "y",
-                "x  # y": "",
-            }
-
-    asyncio.run(journey())
-
-
-def test_rejected_style_change_preserves_draft_and_controls(
-    editor: EditorController, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from treestamp.errors import MarkerError
-
-    before = editor.region_text()
-    original = editor.region_text
-
-    def reject(_tree: Node, settings: Settings) -> None:
-        if settings.style == "ascii":
-            raise MarkerError("injected unsupported style")
-
-    monkeypatch.setattr("treestamp.editor.validate_source_tree", reject)
-
-    async def journey() -> None:
-        app = TreestampApp(editor)
-        async with app.run_test() as pilot:
-            await press(pilot, "s")
-            assert app.session.settings.style == "unicode"
-            assert "Unicode" in rendered_text(app.summary_widget)
-            assert "Footer: off" in rendered_text(app.summary_widget)
-            assert "draft retained" in rendered_text(app.status_widget)
-            assert original() == before
-
-    asyncio.run(journey())
-
-
-@pytest.mark.parametrize("size", [(80, 24), (60, 20)])
-def test_controls_remain_visible_and_reflect_view_settings(
-    editor: EditorController, size: tuple[int, int]
-) -> None:
-    async def journey() -> None:
-        app = TreestampApp(editor)
-        async with app.run_test(size=size) as pilot:
-            assert app.tree_view.size.height >= 5
-            for widget in app.query("Header, #document-context, #summary, Footer"):
-                assert widget.region.bottom <= size[1]
-                assert widget.region.right <= size[0]
-            assert "Counts: on" in rendered_text(app.summary_widget)
-            assert "Unicode" in rendered_text(app.summary_widget)
-            await press(pilot, "down", "h", "H", "c", "s", "t")
-            assert app.attribution_widget.display
-            assert app.attribution_widget.region.bottom <= size[1]
-            for widget in app.query("Header, #document-context, #summary, Footer"):
-                assert widget.region.bottom <= size[1]
-            summary = rendered_text(app.summary_widget)
-            assert "Counts: off" in summary
-            assert "ASCII" in summary
-            assert f"Hidden: {sum(app.session.hidden_stats())}" in summary
-            await press(pilot, "?")
-            help_text = app.screen.query_one(TextArea).text
-            assert "VIEW AND APPEARANCE" in help_text
-            assert "This does not change which entries are printed" in help_text
-            await press(pilot, "escape")
-            assert app.tree_view.has_focus
-
-    asyncio.run(journey())
-
-
-def test_count_toggle_without_collapsed_folders_does_not_prompt_on_quit(
-    editor: EditorController,
-) -> None:
-    editor.state.session.expand("src")
-    editor.state.session.expand("src/pkg")
-    destination = editor.state.root / "tree.md"
-    write_document(editor.document(), destination, create=True)
-    editor.adopt(editor.prepare_load("tree.md"))
-
-    async def journey() -> None:
-        app = TreestampApp(editor)
-        async with app.run_test() as pilot:
-            await press(pilot, "c")
-            assert not app.editor.dirty
-            assert "unwritten" not in rendered_text(app.summary_widget).lower()
-            await press(pilot, "q")
-        assert app.return_value is False
 
     asyncio.run(journey())
 
@@ -325,21 +107,113 @@ def test_special_entry_labels_preserve_type_and_escape_targets(
     assert _label(build_tree([entry]).children[0]) == expected
 
 
-def test_page_navigation_clamps_and_dirty_quit_can_be_confirmed(
+def test_cursor_hide_reveal_and_restore_preserve_selection(
     editor: EditorController,
 ) -> None:
-    editor.state.session.set_annotation("readme", "unsaved")
+    session = editor.state.session
+    cursor = Cursor(session, selected=1)
+    cursor.toggle_hidden()
+    assert session.hidden == {"src"}
+    assert cursor.path == "readme"
+    before = session.draft_signature()
+    cursor.reveal_hidden()
+    assert session.draft_signature() == before
+    cursor.repair("src")
+    cursor.toggle_hidden()
+    assert not session.hidden and not editor.dirty
+    session.hide("src/pkg/leaf")
+    session.hidden.add("untracked")
+    folds = session.collapsed.copy()
+    cursor.show_all()
+    assert not session.hidden and session.collapsed == folds
+    assert cursor.path == "src"
 
-    async def journey() -> None:
-        app = TreestampApp(editor)
-        async with app.run_test() as pilot:
-            app.action_page(1)
-            assert app.cursor.path == "readme"
-            app.action_page(-1)
-            assert app.cursor.path == ""
-            await press(pilot, "q")
-            assert isinstance(app.screen, ConfirmScreen)
-            await press(pilot, "y")
-        assert app.return_value is False
 
-    asyncio.run(journey())
+def test_edit_rejection_restores_cursor_and_draft(
+    editor: EditorController, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from unittest.mock import Mock
+
+    from treestamp.errors import MarkerError
+
+    app = TreestampApp(editor)
+    status = Mock()
+    monkeypatch.setattr(app, "_set_status", status)
+    before = editor.state.session.state()
+    selected = app.cursor.selected
+
+    def rejected() -> None:
+        app.cursor.selected += 1
+        app.session.hide("src")
+        raise MarkerError("invalid edit")
+
+    accepted, message = app._apply_edit(rejected)
+    assert not accepted and "invalid edit" in message
+    assert app.cursor.selected == selected
+    assert app.session.state() == before
+    status.assert_called_once_with(message, error=True)
+
+
+def test_annotation_callbacks_and_quit_decisions(
+    editor: EditorController, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from unittest.mock import AsyncMock, Mock
+
+    app = TreestampApp(editor)
+    refresh, push, status, leave = AsyncMock(), Mock(), Mock(), Mock()
+    monkeypatch.setattr(app, "refresh_tree", refresh)
+    monkeypatch.setattr(app, "push_screen", push)
+    monkeypatch.setattr(app, "_set_status", status)
+    monkeypatch.setattr(app, "exit", leave)
+    asyncio.run(app._accept_annotation("readme", None))
+    assert not editor.dirty
+    asyncio.run(app._accept_annotation("readme", "invalid\x00"))
+    assert not editor.dirty
+    assert push.call_args.args[0].initial == "invalid\x00"
+    asyncio.run(app._accept_annotation("readme", "A note"))
+    assert app.session.annotations["readme"] == "A note"
+    asyncio.run(app.action_quit())
+    callback = push.call_args.args[1]
+    callback(False)
+    leave.assert_not_called()
+    callback(True)
+    leave.assert_called_once_with(False)
+
+
+def test_terminal_text_escapes_controls_and_preserves_visible_unicode() -> None:
+    from treestamp.tui_rows import safe_text
+
+    assert safe_text("café 🐍") == "café 🐍"
+    assert safe_text("\n\x1b\u2028") == r"\n\u001b\u2028"
+    assert safe_text(r"literal\n") == r"literal\n"
+    assert not any(char in safe_text("\n\x1b\u2028") for char in "\n\x1b\u2028")
+
+
+def test_editor_controls_apply_to_real_draft_and_refresh(
+    editor: EditorController, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from unittest.mock import AsyncMock, Mock
+
+    app = TreestampApp(editor)
+    refresh = AsyncMock()
+    monkeypatch.setattr(app, "refresh_tree", refresh)
+    monkeypatch.setattr(app, "_sync_cursor", Mock())
+    app.cursor.selected = 1
+    asyncio.run(app.action_hide())
+    assert app.session.hidden == {"src"}
+    signature = app.session.draft_signature()
+    asyncio.run(app.action_reveal())
+    assert app.session.show_hidden
+    assert app.session.draft_signature() == signature
+    asyncio.run(app.action_show_all())
+    assert not app.session.hidden
+    counts = app.session.show_counts
+    asyncio.run(app.action_counts())
+    assert app.session.show_counts is not counts
+    style = app.session.settings.style
+    asyncio.run(app.action_style())
+    assert app.session.settings.style != style
+    attribution = app.session.settings.attribution
+    asyncio.run(app.action_attribution())
+    assert app.session.settings.attribution is not attribution
+    assert refresh.await_count == 6

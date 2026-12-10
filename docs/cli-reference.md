@@ -116,7 +116,7 @@ For command-line exports, save the SVG in the repository and add its README refe
 ![Repository tree](assets/treestamp.svg)
 ```
 
-The CLI export command does not insert that reference. The terminal insertion flow creates it once; subsequent SVG writes do not follow or update the reference. SVG source contains a complete textual treestamp in metadata and can be loaded again. Its drawing is regenerated from that metadata: manual visual edits, an unsupported visual style fallback, or a new renderer can make `check` report a change before editing. Updating replaces the drawing; a subsequent check with the same renderer is clean.
+The CLI export command does not insert that reference. The terminal insertion flow creates it once; subsequent SVG writes do not follow or update the reference. SVG source contains a complete textual treestamp in metadata and can be loaded again. Editing the SVG drawing or metadata outside treestamp is unsupported. Its drawing is regenerated from that metadata; an unsupported visual style fallback or a new renderer can make `check` report a change before editing. Updating replaces the drawing; a subsequent check with the same renderer is clean.
 
 ## Check and update
 
