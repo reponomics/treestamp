@@ -128,10 +128,7 @@ def test_keyboard_insert_then_write_updates_same_document(
             assert area.read_only and area.show_line_numbers and area.has_focus
             assert area.content_size.height >= 4
             await press(pilot, "down", "down")
-            assert (
-                rendered_text(app.screen.query_one("#insert-position", Static))
-                == "Insert at line 3"
-            )
+            assert app.screen.selected_line == 2
             assert path.read_bytes() == b"# Guide\n\nDetails\n"
             button = app.screen.query_one("#insert-write", Button)
             assert button.region.intersection(app.screen.region) == button.region
@@ -188,7 +185,7 @@ def test_picker_file_selection_and_back_cancel_keep_draft(
             app.screen.query_one("#insert-back", Button).focus()
             await press(pilot, "enter")
             assert isinstance(app.screen, InsertDocumentScreen)
-            assert not list(app.screen.query(Input))
+            assert app.screen.query_one(Input).value == path.name
             await pilot.click("#insert-cancel")
             await pilot.pause()
             assert len(app.screen_stack) == 1
@@ -216,9 +213,8 @@ def test_end_of_file_button_selects_append_position(
             await pilot.pause()
             assert isinstance(app.screen, InsertLineScreen)
             assert app.screen.selected_line == len(content.splitlines())
-            assert (
-                rendered_text(app.screen.query_one("#insert-position", Static))
-                == "Insert at end of file"
+            assert app.screen.query_one(TextArea).cursor_location[0] == len(
+                content.splitlines()
             )
             await pilot.click("#insert-write")
             await pilot.pause()
@@ -331,5 +327,102 @@ def test_picker_only_offers_choose_for_files_and_enter_on_cancel_cancels(
             assert len(app.screen_stack) == 1
             assert path.read_bytes() == b"Original\n"
             assert editor.state.document_path is None
+
+    asyncio.run(journey())
+
+
+@pytest.mark.parametrize("size", [(80, 24), (60, 16)])
+def test_picker_suggests_readme_and_filters_files(
+    editor: EditorController, size: tuple[int, int]
+) -> None:
+    repository = editor.state.snapshot.repo
+    document = repository / "README.md"
+    document.write_text("# Overview\n", encoding="utf-8")
+    svg = repository / "diagram.svg"
+    svg.write_text("<svg/>", encoding="utf-8")
+
+    async def journey() -> None:
+        app = TreestampApp(editor)
+        async with app.run_test(size=size) as pilot:
+            await press(pilot, "w")
+            screen = app.screen
+            field = screen.query_one(Input)
+            assert field.has_focus and field.value == document.name
+            tree = screen.query_one(DirectoryTree)
+            visible = {node.data.path for node in tree.root.children if node.data}
+            assert document in visible and svg not in visible
+            assert await pilot.click("#insert-all-files")
+            await pilot.pause()
+            visible = {node.data.path for node in tree.root.children if node.data}
+            assert svg in visible
+            field.focus()
+            await press(pilot, "enter")
+            assert isinstance(app.screen, InsertLineScreen)
+            assert app.screen.saved.path == document
+            assert document.read_text(encoding="utf-8") == "# Overview\n"
+
+    asyncio.run(journey())
+
+
+def test_picker_direct_path_uses_repository_root_and_preserves_invalid_input(
+    editor: EditorController, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repository = editor.state.snapshot.repo
+    document = repository / "docs" / "overview.md"
+    document.parent.mkdir()
+    document.write_text("# Overview\n", encoding="utf-8")
+    monkeypatch.chdir(repository.parent)
+
+    async def journey() -> None:
+        app = TreestampApp(editor)
+        async with app.run_test() as pilot:
+            await press(pilot, "w")
+            picker = app.screen
+            field = picker.query_one(Input)
+            field.value = "../outside.md"
+            field.focus()
+            await press(pilot, "enter")
+            assert app.screen is picker
+            assert field.value == "../outside.md"
+            assert picker.query_one("#insert-document-error").display
+            field.value = document.relative_to(repository).as_posix()
+            await press(pilot, "enter")
+            assert isinstance(app.screen, InsertLineScreen)
+            assert app.screen.saved.path == document
+            await press(pilot, "escape")
+            assert app.screen is picker
+            assert field.value == document.relative_to(repository).as_posix()
+
+    asyncio.run(journey())
+
+
+def test_resizing_keeps_selected_insertion_boundary_visible(
+    editor: EditorController,
+) -> None:
+    document = editor.state.snapshot.repo / "guide.md"
+    lines = [f"Section {number}" for number in range(40)]
+    content = "\n".join(lines) + "\n"
+    document.write_text(content, encoding="utf-8")
+
+    async def journey() -> None:
+        app = TreestampApp(editor)
+        async with app.run_test(size=(80, 24)) as pilot:
+            screen = InsertLineScreen(
+                editor, editor.insertion_destination(document.name)
+            )
+            await app.push_screen(screen)
+            await pilot.pause()
+            area = screen.query_one(TextArea)
+            target = len(lines) // 2
+            area.move_cursor((target, 0))
+            await pilot.resize_terminal(60, 16)
+            await pilot.pause()
+            assert screen.selected_line == target
+            assert (
+                area.scroll_offset.y
+                <= target
+                < (area.scroll_offset.y + area.content_size.height)
+            )
+            assert document.read_text(encoding="utf-8") == content
 
     asyncio.run(journey())

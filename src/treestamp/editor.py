@@ -303,6 +303,20 @@ class EditorController:
         self.state.source_format = "svg"
         self.state.artifact_warnings = ()
 
+    def accept_document_insertion(
+        self, previous: DocumentSnapshot, saved: DocumentSnapshot
+    ) -> None:
+        """Record our insertion without adopting a target or accepting tree edits."""
+        if self._snapshots.get(previous.path) != previous:
+            # Browsing an externally changed source does not accept its changes.
+            return
+        self._snapshots[saved.path] = saved
+        if self.state.document_path == saved.path:
+            self.state.document_snapshot = saved
+            # Compare against the published document, not the current draft,
+            # so unwritten tree edits remain dirty.
+            self.state.baseline = saved
+
     def preview(self) -> str:
         session = self.state.session
         tree = render_tree(session.printed_tree(), session.settings)

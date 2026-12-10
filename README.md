@@ -244,8 +244,8 @@ hidden = [
 │   └── planning/ (2 files)
 ├── scripts/ (10 files, 1 folder)  # Installed-package acceptance
 ├── src/
-│   └── treestamp/ (31 files)  # Shared model and terminal editor
-├── tests/ (46 files, 1 folder)  # Contract and integration tests
+│   └── treestamp/ (34 files)  # Shared model and terminal editor
+├── tests/ (47 files, 1 folder)  # Contract and integration tests
 ├── web/  # Hosted editor: a FastAPI adapter over the same package
 │   ├── scripts/ (4 files)
 │   ├── src/
@@ -273,8 +273,8 @@ The alternate styles below are generated from the same tree and checked for fres
 |   `-- planning/ (2 files)
 |-- scripts/ (10 files, 1 folder)  # Installed-package acceptance
 |-- src/
-|   `-- treestamp/ (31 files)  # Shared model and terminal editor
-|-- tests/ (46 files, 1 folder)  # Contract and integration tests
+|   `-- treestamp/ (34 files)  # Shared model and terminal editor
+|-- tests/ (47 files, 1 folder)  # Contract and integration tests
 |-- web/  # Hosted editor: a FastAPI adapter over the same package
 |   |-- scripts/ (4 files)
 |   |-- src/

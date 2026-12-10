@@ -11,8 +11,8 @@ from treestamp.artifacts import parse_artifact
 from treestamp.editor import EditorController
 from treestamp.model import Entry, Settings, build_tree
 from treestamp.tui import TreestampApp
-from treestamp.tui_dialogs import ConfirmScreen
 from treestamp.tui_export import SvgExportScreen
+from treestamp.tui_export_steps import SvgDecisionScreen
 
 from .conftest import Repo
 from .test_editor import make_editor
@@ -39,7 +39,7 @@ def test_export_save_and_cancel_preserve_source_and_dirty_state(repo: Repo) -> N
             screen.query_one(Input).value = "copy.svg"
             await press(pilot, "enter", "n", "n")
             assert not isinstance(app.screen, SvgExportScreen)
-            assert "Saved SVG to" in rendered_text(app.status_widget)
+            assert "Saved SVG" in rendered_text(app.status_widget)
             assert (
                 parse_artifact(repo.read_bytes("copy.svg")).document
                 == controller.document()
@@ -77,10 +77,8 @@ def test_replacement_confirmation_detects_intervening_change(
             field.value = "copy.svg"
             await pilot.click("#svg-export-save")
             await pilot.pause()
-            assert isinstance(app.screen, ConfirmScreen)
-            assert str(repo.path / "copy.svg") in rendered_text(
-                app.screen.query_one("#confirmation", Static)
-            )
+            assert isinstance(app.screen, SvgDecisionScreen)
+            assert app.screen.path == "copy.svg"
             repo.write("copy.svg", "intervening content")
             await press(pilot, "y")
             assert app.screen is screen and field.value == "copy.svg"
@@ -235,9 +233,6 @@ def test_new_tree_exports_adaptive_svg_without_a_theme_selection(
         app = TreestampApp(editor)
         async with app.run_test() as pilot:
             await open_export(pilot)
-            assert "Export SVG" in " ".join(
-                rendered_text(widget) for widget in app.screen.query(Static)
-            )
             await pilot.click("#svg-export-save")
             await pilot.pause()
             source = (editor.state.snapshot.repo / "treestamp.svg").read_bytes()
@@ -337,5 +332,39 @@ def test_copy_from_action_choice_never_opens_destination_picker(
             assert editor.document() == original
             assert editor.state.document_path is None
             assert not (repo.path / "treestamp.svg").exists()
+
+    asyncio.run(journey())
+
+
+@pytest.mark.parametrize("initial", ["", "other/"])
+def test_browsing_with_no_filename_preserves_folder_prefix(
+    editor: EditorController, initial: str
+) -> None:
+    from treestamp.tui_export_steps import SvgDirectoryTree
+
+    folder = editor.state.snapshot.repo / "images"
+    folder.mkdir()
+
+    async def journey() -> None:
+        app = TreestampApp(editor)
+        async with app.run_test() as pilot:
+            await open_export(pilot)
+            screen = app.screen
+            assert isinstance(screen, SvgExportScreen)
+            field = screen.query_one(Input)
+            field.value = initial
+            tree = screen.query_one(SvgDirectoryTree)
+            tree.focus()
+            node = next(
+                n for n in tree.root.children if n.data and n.data.path == folder
+            )
+            tree.select_node(node)
+            await press(pilot, "enter", "tab")
+            assert field.has_focus and field.value == "images/"
+            await press(pilot, *"structure.svg")
+            assert field.value == "images/structure.svg"
+            await press(pilot, "enter", "n", "n")
+            assert (folder / "structure.svg").exists()
+            assert not (editor.state.snapshot.repo / "structure.svg").exists()
 
     asyncio.run(journey())

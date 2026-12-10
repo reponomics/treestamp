@@ -13,11 +13,11 @@ from treestamp.editor import EditorController
 from treestamp.errors import MarkerError
 from treestamp.svg_insertion import SvgInsertion
 from treestamp.tui import TreestampApp
-from treestamp.tui_export import (
+from treestamp.tui_export import SvgExportScreen
+from treestamp.tui_export_steps import (
     AddImageScreen,
     StageSvgScreen,
     SvgDirectoryTree,
-    SvgExportScreen,
     SvgRecoveryScreen,
     UpdateSvgScreen,
 )
@@ -169,7 +169,7 @@ def test_tui_save_then_picture_insert_and_continue_editing(
             tree.select_node(folder)
             tree.focus()
             await press(pilot, "enter")
-            app.screen.query_one(Input).value = "tree.svg"
+            app.screen.query_one(Input).value = "assets/tree.svg"
             await pilot.pause()
             assert str(repo.path / "assets/tree.svg") in rendered_text(
                 app.screen.query_one("#svg-export-destination", Static)
@@ -186,7 +186,7 @@ def test_tui_save_then_picture_insert_and_continue_editing(
             assert await pilot.click("#svg-add-yes")
             await pilot.pause()
             assert isinstance(app.screen, InsertDocumentScreen)
-            assert not list(app.screen.query(Input))
+            assert app.screen.query_one("#insert-document-path", Input).value == ""
             await select_document(pilot, "docs/overview.md")
             assert isinstance(app.screen, SvgLinkScreen)
             assert app.screen.query_one("#syntax-picture", RadioButton).value
@@ -424,13 +424,13 @@ def test_save_failure_keeps_filename_and_does_not_offer_insertion(
 def test_git_visibility_failure_disables_save_but_allows_copy(
     editor: EditorController, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from treestamp import tui_export
+    from treestamp import tui_export_steps
     from treestamp.errors import GitEnvironmentError
 
     def fail(*args: object) -> None:
         raise GitEnvironmentError("visibility unavailable")
 
-    monkeypatch.setattr(tui_export, "repository_status", fail)
+    monkeypatch.setattr(tui_export_steps, "repository_status", fail)
 
     async def journey() -> None:
         app = TreestampApp(editor)
@@ -684,6 +684,77 @@ def test_staged_updated_svg_survives_optional_document_insertion(
     asyncio.run(journey())
 
 
+@pytest.mark.parametrize("size", [(60, 16), (80, 24)])
+def test_keyboard_guided_export_stages_current_svg_and_inserts_image(
+    repo: Repo, size: tuple[int, int]
+) -> None:
+    document = "README.md"
+    original = "# Project\n\nDetails\n"
+    repo.write(document, original)
+    (repo.path / "docs").mkdir()
+    editor = make_editor(repo)
+    svg = "docs/structure.svg"
+
+    async def journey() -> None:
+        app = TreestampApp(editor)
+        async with app.run_test(size=size) as pilot:
+            await press(pilot, "e", "tab", "tab", "enter")
+            assert isinstance(app.screen, SvgExportScreen)
+            assert app.screen.query_one("#svg-action-step").display
+            await press(pilot, "enter")
+            assert app.screen.query_one(Input).has_focus
+            await press(pilot, "end", "ctrl+u", *svg)
+            assert app.screen.query_one(Input).value == svg
+            await press(pilot, "enter")
+            assert isinstance(app.screen, StageSvgScreen)
+            first_saved = repo.read_bytes(svg)
+            draft = editor.document()
+            await press(pilot, "enter")
+            assert isinstance(app.screen, UpdateSvgScreen)
+
+            await press(pilot, "escape")
+            assert isinstance(app.screen, StageSvgScreen)
+            assert svg not in repo.git("ls-files").splitlines()
+            assert repo.read_bytes(svg) == first_saved
+            assert editor.document() == draft
+
+            await press(pilot, "enter", "enter")
+            assert isinstance(app.screen, AddImageScreen)
+            assert app.screen.query_one("#svg-add-yes", Button).has_focus
+            saved = repo.read_bytes(svg)
+            assert parse_artifact(saved).document == editor.document()
+            assert repo.git_bytes("show", f":{svg}") == saved
+            assert editor.state.session.entry(svg) is not None
+
+            await press(pilot, "enter")
+            assert isinstance(app.screen, InsertDocumentScreen)
+            assert app.screen.query_one(Input).value == document
+            await press(pilot, "enter")
+            assert isinstance(app.screen, SvgLinkScreen)
+            await press(pilot, "enter")
+            assert isinstance(app.screen, InsertLineScreen)
+            await press(pilot, "down", "down", "enter")
+
+            assert len(app.screen_stack) == 1
+            assert editor.state.document_path == repo.path / svg
+            assert editor.state.source_format == "svg"
+            assert not editor.dirty
+            assert repo.read_bytes(svg) == saved
+            assert repo.git_bytes("show", f":{svg}") == saved
+            assert repo.git_bytes("show", f":{document}") == original.encode()
+            inserted = repo.read_bytes(document)
+            assert inserted.startswith(b"# Project\n\n<picture>")
+            assert f'src="{svg}"'.encode() in inserted
+            assert inserted.endswith(b"Details\n")
+
+            await press(pilot, "t", "w")
+            assert not editor.dirty
+            assert parse_artifact(repo.read_bytes(svg)).document == editor.document()
+            assert repo.read_bytes(document) == inserted
+
+    asyncio.run(journey())
+
+
 @pytest.mark.parametrize("update", [True, False])
 def test_external_svg_change_stops_staging_without_overwriting(
     repo: Repo, editor: EditorController, update: bool
@@ -823,8 +894,7 @@ def test_update_question_depends_on_visible_rendering_change(
             await open_export(pilot)
             screen = app.screen
             assert isinstance(screen, SvgExportScreen)
-            screen.directory = repo.path / "src"
-            screen.update_destination()
+            screen.query_one(Input).value = "src/treestamp.svg"
             await press(pilot, "enter", "y")
             if visibility == "collapsed-counts":
                 assert isinstance(app.screen, UpdateSvgScreen)
@@ -881,8 +951,8 @@ def test_long_export_path_and_errors_keep_actions_visible_in_small_terminal(
             await open_export(pilot)
             screen = app.screen
             assert isinstance(screen, SvgExportScreen)
-            screen.directory = directory
-            screen.query_one(Input).value = filename
+            relative_path = saved_path.relative_to(repo.path).as_posix()
+            screen.query_one(Input).value = relative_path
             await pilot.pause()
             monkeypatch.setattr(tui_export, "publish_write", save_failure)
             assert await pilot.click("#svg-export-save")
@@ -904,7 +974,7 @@ def test_long_export_path_and_errors_keep_actions_visible_in_small_terminal(
             monkeypatch.setattr(tui_export, "publish_write", publish)
             assert await pilot.click("#svg-action-save")
             await pilot.pause()
-            assert screen.query_one(Input).value == filename
+            assert screen.query_one(Input).value == relative_path
             assert await pilot.click("#svg-export-save")
             await pilot.pause()
             assert isinstance(app.screen, StageSvgScreen)

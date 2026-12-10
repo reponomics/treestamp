@@ -6,6 +6,7 @@ UV_VERSION := $(shell $(PYTHON) scripts/check_toolchain.py --print-version)
 NODE ?= node
 VHS ?= vhs
 DEMO_DIR ?= output/reconcile-demo
+SVG_DEMO_DIR ?= output/svg-export-demo
 DOCKER ?= docker
 DIST_DIR ?= dist
 FLY ?= flyctl
@@ -134,12 +135,15 @@ hook-check: ## Exercise installed repository hooks at HEAD
 	$(PY) scripts/hook_check.py
 pre-commit-check: ## Run the repository development hooks
 	$(VENV)/bin/pre-commit run --all-files
-.PHONY: reconcile-demo reconcile-video
+.PHONY: reconcile-demo reconcile-video svg-video
 reconcile-demo: ## Try annotation placement in a disposable example repository
 	PYTHONPATH=src $(PY) scripts/reconcile_demo.py
 
 reconcile-video: ## Record and verify a TUI note-placement demo (requires VHS)
 	PYTHONPATH=src $(PY) scripts/demos/record_reconcile.py --vhs "$(VHS)" --output "$(DEMO_DIR)"
+
+svg-video: ## Record and verify the guided SVG-to-README flow (requires VHS)
+	PYTHONPATH=src $(PY) scripts/demos/record_svg.py --vhs "$(VHS)" --output "$(SVG_DEMO_DIR)"
 
 tui: ## Open the editor
 	$(CLI)

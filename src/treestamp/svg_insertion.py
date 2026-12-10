@@ -50,7 +50,8 @@ class SvgInsertion:
             line,
             repository=self.editor.state.snapshot.repo,
         )
-        publish_write(prepared)
+        saved = publish_write(prepared)
+        self.editor.accept_document_insertion(document, saved)
         return f"Saved SVG: {self.saved.path}. Inserted image in {document.path.name}."
 
     def cancelled_message(self) -> str:

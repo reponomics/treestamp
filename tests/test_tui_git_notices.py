@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import asyncio
+from uuid import uuid4
 
 import pytest
-from textual.widgets import DirectoryTree, Static
+from textual.widgets import Button, DirectoryTree, Static
 
 from treestamp.cli_inputs import read_source
 from treestamp.document import write_document
@@ -335,5 +336,32 @@ def test_updated_svg_with_failed_staging_does_not_claim_path_is_absent(
                 n.message == UNTRACKED_DOCUMENT_NOTICE and n.title == "treestamp.svg"
                 for n in app._notifications
             )
+
+    asyncio.run(journey())
+
+
+@pytest.mark.parametrize("theme", ["textual-dark", "textual-light"])
+def test_flow_controls_remain_clickable_without_losing_notifications(
+    editor: EditorController, theme: str
+) -> None:
+    message = uuid4().hex
+
+    async def journey() -> None:
+        app = TreestampApp(editor)
+        app.theme = theme
+        async with app.run_test(notifications=True) as pilot:
+            app.notify(message, timeout=60)
+            await pilot.pause()
+            await press(pilot, "e")
+            primary = app.screen.query_one("#svg-theme-next", Button)
+            secondary = app.screen.query_one("#svg-theme-cancel", Button)
+            panel = app.screen.query_one("#svg-export-panel")
+            assert secondary.styles.background != panel.styles.background
+            assert primary.styles.background != secondary.styles.background
+            assert await pilot.click("#svg-theme-next")
+            await pilot.pause()
+            await press(pilot, "escape", "escape")
+            assert len(app.screen_stack) == 1
+            assert any(notice.message == message for notice in app._notifications)
 
     asyncio.run(journey())

@@ -2,15 +2,16 @@
 
 from __future__ import annotations
 
+from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, ClassVar
 
 from textual.binding import Binding
-from textual.containers import Horizontal, Vertical
-from textual.screen import ModalScreen
-from textual.widgets import Button, DirectoryTree, Static, TextArea, Tree
+from textual.containers import Horizontal
+from textual.widgets import Button, DirectoryTree, Input, Static, TextArea, Tree
 
 from treestamp.errors import TreestampError
 from treestamp.git_status import UNTRACKED_DOCUMENT_NOTICE, repository_status
+from treestamp.tui_flow import FlowPanel, FlowScreen
 from treestamp.tui_rows import safe_text
 
 if TYPE_CHECKING:
@@ -19,9 +20,20 @@ if TYPE_CHECKING:
 
     from textual.app import ComposeResult
     from textual.binding import BindingType
+    from textual.screen import ModalScreen
 
     from treestamp.document import DocumentSnapshot
     from treestamp.editor import EditorController
+
+
+DOCUMENT_SUFFIXES = frozenset(
+    {".md", ".markdown", ".mdown", ".mkd", ".txt", ".rst", ".adoc"}
+)
+
+
+def is_document_name(path: str) -> bool:
+    name = PurePosixPath(path)
+    return name.suffix.lower() in DOCUMENT_SUFFIXES or name.name.lower() == "readme"
 
 
 class DocumentTree(DirectoryTree):
@@ -31,6 +43,7 @@ class DocumentTree(DirectoryTree):
         super().__init__(root, id="insert-files")
         self.repository = root
         self.allowed_paths = visible
+        self.show_all = False
 
     def filter_paths(self, paths: Iterable[Path]) -> Iterable[Path]:
         return (
@@ -38,21 +51,24 @@ class DocumentTree(DirectoryTree):
             for path in paths
             if path.name != ".git"
             and path.relative_to(self.repository).as_posix() in self.allowed_paths
+            and (path.is_dir() or self.show_all or is_document_name(path.name))
         )
 
 
-class InsertDocumentScreen(ModalScreen[str | None]):
+class InsertDocumentScreen(FlowScreen[str | None]):
     """Select an existing document within the target repository."""
 
     BINDINGS: ClassVar[list[BindingType]] = [Binding("escape", "cancel", "Cancel")]
     DEFAULT_CSS = """
-    InsertDocumentScreen { align: center middle; }
-    #insert-document-panel { width: 95%; height: 95%; padding: 0 1;
-                             border: round $accent; background: $surface; }
-    #insert-files { height: 1fr; }
-    #insert-document-error { height: auto; color: $warning; display: none; }
-    #insert-document-actions { height: auto; }
-    #insert-document-actions Button { min-width: 10; height: 1; border: none; }
+    #insert-document-root { height: 1; text-wrap: nowrap; text-overflow: ellipsis; }
+    #insert-document-path { margin-bottom: 1; }
+    #insert-files { height: 1fr; min-height: 2; background: $surface; }
+    #insert-filter { height: 1; margin-bottom: 1; }
+    #insert-filter-label { width: 1fr; color: $text-muted; }
+    #insert-document-error { display: none; max-height: 2; overflow-y: auto; }
+    #insert-document-actions Button { min-width: 8; }
+    FlowPanel.compact #insert-document-path { margin-bottom: 0; }
+    FlowPanel.compact #insert-filter { margin-bottom: 0; }
     """
 
     def __init__(
@@ -81,41 +97,81 @@ class InsertDocumentScreen(ModalScreen[str | None]):
             self.git_error = f"Cannot read Git file visibility: {exc}"
 
     def compose(self) -> ComposeResult:
-        with Vertical(id="insert-document-panel"):
-            yield Static(f"{self.title_text} · Choose a document", markup=False)
+        repository = self.editor.state.snapshot.repo
+        with FlowPanel(id="insert-document-panel"):
+            yield Static("Choose a document", classes="flow-title")
             yield Static(
-                f"Repository: {safe_text(str(self.editor.state.snapshot.repo))}",
+                f"Repository root: {safe_text(str(repository))}",
                 markup=False,
+                id="insert-document-root",
+                classes="flow-context",
+            )
+            yield Static("Document path · relative to repository root", markup=False)
+            yield Input(
+                self.suggested_document(),
+                placeholder="README.md",
+                id="insert-document-path",
+                compact=True,
             )
             yield DocumentTree(
-                self.editor.state.snapshot.repo,
+                repository,
                 self.repository_status.visible_paths()
                 if self.repository_status
                 else frozenset(),
             )
-            yield Static("", markup=False, id="insert-document-error")
-            with Horizontal(id="insert-document-actions"):
+            with Horizontal(id="insert-filter"):
+                yield Static("Markdown & text documents", id="insert-filter-label")
+                yield Button("Show all files", id="insert-all-files", compact=True)
+            yield Static(
+                "", markup=False, id="insert-document-error", classes="flow-error"
+            )
+            with Horizontal(id="insert-document-actions", classes="flow-actions"):
+                yield Button(self.cancel_label, id="insert-cancel", compact=True)
+                yield Static("", classes="flow-spacer")
                 yield Button(
-                    "Enter Choose file",
+                    "Choose document",
                     variant="primary",
                     id="insert-choose",
-                    disabled=True,
+                    compact=True,
+                    disabled=not self.suggested_document(),
                 )
-                yield Button(f"Esc {self.cancel_label}", id="insert-cancel")
+
+    def suggested_document(self) -> str:
+        if self.repository_status is None:
+            return ""
+        candidates = self.repository_status.tracked | self.repository_status.untracked
+        return next(
+            (name for name in sorted(candidates) if name.lower() == "readme.md"), ""
+        )
 
     def on_mount(self) -> None:
-        self.query_one(DirectoryTree).focus()
+        self.query_one(FlowPanel).border_title = self.title_text
+        root = self.query_one("#insert-document-root", Static)
+        root.tooltip = safe_text(str(self.editor.state.snapshot.repo))
+        field = self.query_one(Input)
+        (field if field.value else self.query_one(DirectoryTree)).focus()
         if self.git_error:
-            error = self.query_one("#insert-document-error", Static)
-            error.update(safe_text(self.git_error))
-            error.display = True
+            self.show_error(self.git_error)
+
+    def show_error(self, message: str) -> None:
+        error = self.query_one("#insert-document-error", Static)
+        error.update(safe_text(message))
+        error.display = True
 
     def on_tree_node_highlighted(self, event: Tree.NodeHighlighted[object]) -> None:
-        tree = self.query_one(DirectoryTree)
-        node = tree.cursor_node
-        self.query_one("#insert-choose", Button).disabled = not (
-            node is not None and node.data is not None and node.data.path.is_file()
-        )
+        node = self.query_one(DirectoryTree).cursor_node
+        if node is not None and node.data is not None and node.data.path.is_file():
+            self.query_one(Input).value = node.data.path.relative_to(
+                self.editor.state.snapshot.repo
+            ).as_posix()
+
+    def on_input_changed(self, event: Input.Changed) -> None:
+        self.query_one("#insert-choose", Button).disabled = not event.value
+        self.query_one("#insert-document-error", Static).display = False
+
+    def on_input_submitted(self, event: Input.Submitted) -> None:
+        event.stop()
+        self.choose()
 
     def on_directory_tree_file_selected(
         self, event: DirectoryTree.FileSelected
@@ -127,23 +183,30 @@ class InsertDocumentScreen(ModalScreen[str | None]):
         event.stop()
         if event.button.id == "insert-choose":
             self.choose()
+        elif event.button.id == "insert-all-files":
+            tree = self.query_one(DocumentTree)
+            tree.show_all = not tree.show_all
+            tree.reload()
+            event.button.label = "Show documents" if tree.show_all else "Show all files"
+            self.query_one("#insert-filter-label", Static).update(
+                "All non-ignored files"
+                if tree.show_all
+                else "Markdown & text documents"
+            )
+            tree.focus()
         else:
             self.action_cancel()
 
     def choose(self, path: Path | None = None) -> None:
-        node = self.query_one(DirectoryTree).cursor_node
-        if path is None and node is not None and node.data is not None:
-            path = node.data.path
         try:
-            if path is None or path.is_dir():
-                raise ValueError("Select an existing document")
-            saved = self.editor.insertion_destination(
+            relative = (
                 path.relative_to(self.editor.state.snapshot.repo).as_posix()
+                if path is not None
+                else self.query_one(Input).value
             )
+            saved = self.editor.insertion_destination(relative)
         except (TreestampError, OSError, ValueError) as exc:
-            error = self.query_one("#insert-document-error", Static)
-            error.update(safe_text(f"Cannot open document: {exc}"))
-            error.display = True
+            self.show_error(f"Cannot open document: {exc}")
             return
         self.query_one("#insert-document-error", Static).display = False
         untracked = (
@@ -174,7 +237,14 @@ class InsertDocumentScreen(ModalScreen[str | None]):
         self.dismiss(None)
 
 
-class InsertLineScreen(ModalScreen[str | None]):
+class InsertionSource(TextArea):
+    """Keep the chosen insertion boundary visible when the terminal resizes."""
+
+    def on_resize(self) -> None:
+        self.call_after_refresh(self.scroll_cursor_visible)
+
+
+class InsertLineScreen(FlowScreen[str | None]):
     """A read-only source view whose cursor selects the insertion boundary."""
 
     BINDINGS: ClassVar[list[BindingType]] = [
@@ -182,18 +252,23 @@ class InsertLineScreen(ModalScreen[str | None]):
         Binding("enter", "insert", "Insert", priority=True),
     ]
     DEFAULT_CSS = """
-    InsertLineScreen { align: center middle; }
-    #insert-line-panel { width: 95%; height: 95%; padding: 0 1;
-                         border: round $accent; background: $surface; }
-    #insert-source { height: 1fr; min-height: 1; }
-    #insert-preview { height: auto; max-height: 3; overflow-y: auto; }
-    #insert-reopen { display: none; height: 1; width: auto; border: none; }
-    #insert-position, #insert-line-error { height: auto; }
-    #insert-position { color: $accent; }
-    #insert-line-error { max-height: 2; overflow-y: auto; }
-    #insert-line-error { color: $warning; display: none; }
-    #insert-line-actions { height: auto; }
-    #insert-line-actions Button { min-width: 8; height: 1; border: none; }
+    #insert-source { height: 1fr; min-height: 3; border: round $border; }
+    #insert-source:focus { border: round $primary; }
+    #insert-source .text-area--cursor-line { background: $primary 20%; }
+    #insert-preview { height: auto; max-height: 2; overflow-y: auto;
+                      padding: 0 1; background: $primary 10%; }
+    #insert-reopen { display: none; width: auto; }
+    #insert-position { height: 1; color: $primary; text-style: bold; }
+    #insert-line-error { max-height: 2; overflow-y: auto; display: none; }
+    #insert-line-actions Button { min-width: 8; padding: 0 1; margin-right: 1; }
+    #insert-tracking-notice { height: auto; max-height: 2; color: $text-muted; }
+    FlowPanel.compact #insert-source { border: none; }
+    FlowPanel.compact #insert-preview {
+        max-height: 1; text-wrap: nowrap; text-overflow: ellipsis;
+    }
+    FlowPanel.compact #insert-tracking-notice {
+        height: 1; text-wrap: nowrap; text-overflow: ellipsis;
+    }
     """
 
     def __init__(
@@ -220,21 +295,16 @@ class InsertLineScreen(ModalScreen[str | None]):
 
     def compose(self) -> ComposeResult:
         path = self.saved.path.relative_to(self.editor.state.snapshot.repo)
-        with Vertical(id="insert-line-panel"):
-            yield Static(f"{self.title_text} · {safe_text(str(path))}", markup=False)
+        with FlowPanel(id="insert-line-panel"):
+            yield Static("Choose where to insert", classes="flow-title")
+            yield Static(safe_text(str(path)), markup=False, classes="flow-context")
             if self.untracked:
                 yield Static(
                     UNTRACKED_DOCUMENT_NOTICE,
                     markup=False,
                     id="insert-tracking-notice",
                 )
-            if self.preview is not None:
-                yield Static(
-                    safe_text(self.preview(self.saved)),
-                    markup=False,
-                    id="insert-preview",
-                )
-            yield TextArea(
+            yield InsertionSource(
                 self.source,
                 read_only=True,
                 show_line_numbers=True,
@@ -242,19 +312,36 @@ class InsertLineScreen(ModalScreen[str | None]):
                 id="insert-source",
             )
             yield Static("", markup=False, id="insert-position")
-            yield Static("", markup=False, id="insert-line-error")
-            yield Button("Reopen document", id="insert-reopen")
-            with Horizontal(id="insert-line-actions"):
+            if self.preview is not None:
+                yield Static(
+                    safe_text(self.preview(self.saved)),
+                    markup=False,
+                    id="insert-preview",
+                )
+            yield Static("", markup=False, id="insert-line-error", classes="flow-error")
+            yield Button("Reopen document", id="insert-reopen", compact=True)
+            with Horizontal(id="insert-line-actions", classes="flow-actions"):
+                yield Button("Back", id="insert-back", compact=True)
+                yield Button("End of file", id="insert-end", compact=True)
+                yield Static("", classes="flow-spacer")
                 yield Button(
-                    "Enter Insert",
+                    "Insert image" if self.preview is not None else "Insert treestamp",
                     variant="primary",
                     id="insert-write",
+                    compact=True,
                 )
-                yield Button("End of file", id="insert-end")
-                yield Button("Esc Back", id="insert-back")
 
     def on_mount(self) -> None:
+        self.query_one(FlowPanel).border_title = self.title_text
         self.query_one(TextArea).focus()
+        if self.preview is not None:
+            self.query_one("#insert-preview").tooltip = safe_text(
+                self.preview(self.saved)
+            )
+        if self.untracked:
+            self.query_one(
+                "#insert-tracking-notice"
+            ).tooltip = UNTRACKED_DOCUMENT_NOTICE
         self.update_position()
 
     def on_text_area_selection_changed(self, event: TextArea.SelectionChanged) -> None:
@@ -267,11 +354,12 @@ class InsertLineScreen(ModalScreen[str | None]):
     def update_position(self) -> None:
         line = self.selected_line
         message = (
-            "Insert at end of file"
+            "Append to document"
             if line == self.line_count
-            else f"Insert at line {line + 1}"
+            else f"Insert before line {line + 1}"
         )
         self.query_one("#insert-position", Static).update(message)
+        self.query_one(TextArea).border_subtitle = "Insert above highlighted line"
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
         event.stop()
