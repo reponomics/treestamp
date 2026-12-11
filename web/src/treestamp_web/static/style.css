@@ -635,6 +635,9 @@ pre {
 }
 .tree-attribution { margin: var(--s3) var(--s4) 0; color: var(--ink-secondary); }
 .row, .source-row, .placement-row { display: flex; align-items: center; gap: var(--s1); padding: 0 var(--s4); white-space: nowrap; }
+.row-head { display: flex; align-items: center; align-self: stretch; gap: var(--s1); flex: none; }
+.rows.align-annotations { display: grid; grid-template-columns: max-content minmax(max-content, 1fr); }
+.rows.align-annotations > .row { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; }
 .row.dir:not([data-path=""]) { cursor: pointer; }
 .row:hover:not([data-selected="true"]) { background: var(--well); }
 .row[data-selected="true"] { background: var(--row-hover); box-shadow: inset 3px 0 var(--accent); }

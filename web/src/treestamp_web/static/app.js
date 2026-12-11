@@ -197,10 +197,13 @@ function rowElement(row, guides) {
     item.focus({ preventScroll: true });
     if (canFold && window.getSelection().isCollapsed) operate("toggle", row.path);
   });
-  appendTreeGuides(item, guides);
-
-  item.appendChild(createRowName(row, canFold));
-  appendRowDetails(item, row);
+  const head = document.createElement("span");
+  head.className = "row-head";
+  appendTreeGuides(head, guides);
+  head.appendChild(createRowName(row, canFold));
+  appendRowDetails(head, row);
+  item.appendChild(head);
+  if (row.annotation) item.appendChild(Object.assign(document.createElement("span"), { className: "note", textContent: `# ${row.annotation}` }));
   return item;
 }
 
@@ -224,7 +227,6 @@ function createRowName(row, canFold) {
 function appendRowDetails(item, row) {
   if (rowSuffix(row)) item.appendChild(Object.assign(document.createElement("span"), { className: "target", textContent: rowSuffix(row) }));
   if (row.kind === "dir" && row.collapsed && row.counts) item.appendChild(Object.assign(document.createElement("span"), { className: "counts", textContent: row.counts }));
-  if (row.annotation) item.appendChild(Object.assign(document.createElement("span"), { className: "note", textContent: `# ${row.annotation}` }));
 }
 
 function selectRow(path) {
@@ -409,6 +411,7 @@ function render(data, opening = false) {
 // Render validated data without changing the accepted session, URL, or draft.
 function presentPreview(data, prepared) {
   presented = { data, prepared };
+  rowsList.classList.toggle("align-annotations", Boolean(data.state.curation.settings.align_annotations));
   document.getElementById("tree-document").textContent = displayPath(data.document);
   document.querySelector(".canvas-caption").hidden = !data.document;
   status.textContent = "";
@@ -455,7 +458,7 @@ function rememberPreviewDOM() {
   const containers = [rowsList, region, document.getElementById("active-repository")];
   const contents = containers.map((node) => [node, [...node.childNodes]]);
   const nodes = [
-    document.getElementById("tree-document"), document.querySelector(".canvas-caption"),
+    rowsList, document.getElementById("tree-document"), document.querySelector(".canvas-caption"),
     status, visitRepo, repoInfo, errorPanel,
     document.getElementById("reset-tree"), document.getElementById("tree-attribution"),
     copy, copyLabel, copyStatus, revealLabel, showAll, rowNote, rowVisibility, selectedPathLabel,

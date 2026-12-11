@@ -83,7 +83,7 @@ For new users, `treestamp` opens the editor with a tree rooted at the current wo
 
 Use the editor to expand the important parts of the directory tree, hide the dotfiles or any other distractions, and add helpful notes.
 
-Enable **Align output annotations** in the web editor's settings, or press <kbd>A</kbd> in the terminal editor, to align notes in generated text and SVG treestamps. The choice is retained when you load or update the treestamp.
+Enable **Align annotations** in the web editor's settings to align notes in its editor pane and generated text and SVG treestamps. In the terminal editor, press <kbd>A</kbd> to align generated output. The choice is retained when you load or update the treestamp.
 
 **Terminal**
 

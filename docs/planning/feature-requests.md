@@ -12,28 +12,20 @@ Plan: add a strictly validated `align_annotations` boolean to presentation setti
 
 Expose the setting in both editors using existing controls. Rendering, dirty detection, reset, maintenance, Markdown exports, and embedded SVG payloads must retain it. SVG annotations should share a column when enabled. Keep unannotated rows free of trailing padding. Test semantic round trips and changed behavior at the codec, document, session, editor, CLI maintenance, hosted-state, and SVG boundaries. Run affected checks, review the UI with the prescribed screenshot sweep, clean artifacts, then commit.
 
-Scope: this setting governs generated text and SVG, including output previews. Interactive editing rows retain their existing layout. Text measures combining marks as zero columns and East Asian wide/fullwidth characters as two; ambiguous-width characters use one column, so terminal font/locale choices may vary. SVG retains its separate conservative sizing policy.
+Scope: this setting governs generated text, SVG, and the web editor pane. The terminal editor retains its existing row layout. Text measures combining marks as zero columns and East Asian wide/fullwidth characters as two; ambiguous-width characters use one column, so terminal font/locale choices may vary. SVG retains its separate conservative sizing policy.
+
+The web editor uses a shared intrinsic column after visible row heads, including guides, names, targets, and counts. Opening or closing folders adjusts the annotation column; long rows scroll horizontally. Layout follows accepted settings, including after restoration or a rejected update. Regression coverage includes phone and desktop geometry, selection width, and keyboard navigation.
 
 Review: both reviewers approved. Their constraints are to remove only ASCII-space padding beside an actual delimiter, consume registered names before suffix parsing, preserve legacy parsing when alignment is disabled, keep terminal width separate from conservative SVG sizing, and exclude the attribution footer from the shared annotation column.
 
-Implementation complete. Independent source and maintainability reviews approved; SVG alignment was extracted into a focused helper. Staged-file generated tests exposed an empty-symlink-target ambiguity after the initial suites passed; the reviewed correction passed 496 focused cases, the extended document properties, and all serialized staged-file hooks with 95% coverage gates. Final coverage: core Python 98.06%, hosted Python 99.56%. JavaScript: 36 tests, 100% logic coverage. Browser: 304 tests passed. Formatting, lint, strict types, documentation links, and managed README checks passed.
+Implementation complete. Independent source and maintainability reviews approved; SVG alignment uses a focused helper. Final extracted-branch validation: core 1,578 passed (2 skipped), 98.06% coverage; hosted 457 passed, 99.56% coverage; JavaScript 36 passed, 100% logic coverage; browser 307 passed. Formatting, lint, strict types, documentation links, managed README checks, toolchain/lock/workflow checks, wheel/source-package acceptance, installed editor workflows, repository hooks, staged-file non-test checks, and the hosted container build passed. Full suites ran separately from the staged-file hooks.
 
 Decision: reuse exact-path registrations for names ending in ` ->` only when alignment is enabled. Padding otherwise makes such a literal filename indistinguishable from an empty-target symlink. After consuming registered names, annotation parsing preserves the empty target's structural arrow separator. A new empty-target escape syntax was rejected because existing registration machinery resolves the collision without changing target notation or disabled output bytes. The independent reviewer approved this refinement.
 
-Visual review inspected all four contact sheets and changed settings at full size. Focused aligned-output views were inspected at all four sizes after fixing the capture helper; phone annotations below the fold and stale-note placement states were not visually reviewed. No introduced visual defect was found. The screenshot gallery and focused images were removed with the prescribed cleanup.
+The extracted PR received a fresh visual review after the rollback correction: all 69 states captured, all four contact sheets inspected, and aligned editor views inspected at full size at each viewport. Desktop Markdown/SVG and phone settings were also inspected at full size. Phone notes outside the horizontal viewport, content below the fold, and the failed provisional-load layout were not visually reviewed; rollback is covered by the browser regression. No introduced defect was found. Captures and the temporary findings sheet were removed.
 
-## #71: additional text style
+Extraction review found that a failed provisional load restored previous rows without restoring their alignment class. The DOM snapshot now restores row-list attributes too; the existing note-transfer rollback regression fails before the correction and passes afterward. The independent reviewer approved the extracted implementation.
 
-Plan: add `ascii-plus` as a distinct text style, retaining existing ASCII bytes. Use `+-- ` for both final and nonfinal children, four-column indentation, and `|   ` continuation units where a parent has following siblings. Keep the standard root row, fencing, counts, escaping, registrations, and notes. The irregular sample indentation is treated as a paste artifact; clarification was requested and this canonical interpretation is the working assumption.
+## PR sequencing
 
-Share connector definitions between parsing and rendering so the new style cannot drift. Detect it from the first child connector; root-only text remains observationally Unicode, while SVG's explicit text preference retains the chosen style. Extend both editors' style controls, browser state validation, generated round-trip strategies, and equivalence tests. Test nested final/nonfinal branches, reserved filenames, aligned annotations, document/SVG exchange, and maintenance. Existing CLI operations preserve the selected document style without adding unrelated creation flags.
-
-Review: both reviewers approved. Include continuation geometry for both sibling positions, mixed-style rejection, and names beginning with connector characters. Correct the existing web label that calls legacy ASCII `+--` while adding the distinct choice. Implementation begins after #54's checks and commit.
-
-## #70: SVG icons
-
-Plan pending. Initial design decision: icons are SVG appearance, separate from textual tree settings. Prefer static local vector geometry and a default-off option; preserve old artifacts when the metadata field is absent.
-
-## #83: multiple treestamps
-
-Plan pending. Preserve whole-file conflict checks and bytes outside the selected region. Region selection must fail clearly on ambiguity, missing IDs, duplicate IDs, and malformed marker structure.
+Prepare four PRs against `main` in the order above, creating each after its predecessor merges. The first PR includes the later web editor alignment follow-up. Keep the complete implementation on `codex/feature-requests` while reviewing the ID policy; the multiple-region PR will include its policy revisions rather than introduce the superseded strict behavior.

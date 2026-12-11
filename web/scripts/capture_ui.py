@@ -138,6 +138,7 @@ def show_markdown(page: Page) -> None:
 
 
 def show_svg(page: Page) -> None:
+    page.locator("#tab-stamp").click()
     page.locator("#output-format").select_option("svg")
     visible(page, "#svg-image")
 
@@ -261,6 +262,7 @@ def capture_profile(
         ("discard", lambda: show_reset(page)),
         ("markdown", lambda: show_markdown(page)),
         ("aligned-markdown", lambda: show_aligned_markdown(page)),
+        ("aligned-editor", lambda: page.locator("#tab-editor").click()),
         ("svg", lambda: show_svg(page)),
         ("info", lambda: show_info(page)),
         ("returning-entry", lambda: show_return(page)),
