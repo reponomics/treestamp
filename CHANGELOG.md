@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.1.0](https://github.com/reponomics/treestamp/compare/v2.0.0...v2.1.0) (2026-12-11)
+
+
+### Features
+
+* enable TUI to write new treestamps and export SVG to file ([#82](https://github.com/reponomics/treestamp/issues/82)) ([37b5e24](https://github.com/reponomics/treestamp/commit/37b5e248647a820b97eaf858395cf322a0fc39e6))
+
 ## [2.0.0](https://github.com/reponomics/treestamp/compare/v1.1.0...v2.0.0) (2026-11-27)
 
 Treestamp 2.0 adds editable SVG exports and guided note transfer in the terminal and browser editors, alongside a simpler command interface. This release changes several 1.x commands and retires Markdown-list treestamps; review the migration details before upgrading.
