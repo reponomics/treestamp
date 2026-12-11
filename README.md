@@ -83,7 +83,7 @@ For new users, `treestamp` opens the editor with a tree rooted at the current wo
 
 Use the editor to expand the important parts of the directory tree, hide the dotfiles or any other distractions, and add helpful notes.
 
-Enable **Align annotations** in the web editor's settings to align notes in its editor pane and generated text and SVG treestamps. In the terminal editor, press <kbd>A</kbd> to align generated output. The choice is retained when you load or update the treestamp.
+Enable **Align annotations** in the web editor's settings to align notes in its editor pane and generated text and SVG treestamps. In the terminal editor, press <kbd>A</kbd> to align generated output.
 
 **Terminal**
 
@@ -243,7 +243,7 @@ hidden = [
 ├── assets/ (2 files, 1 folder)
 ├── docs/  # Project documentation
 │   ├── adr/ (11 files)
-│   └── planning/ (3 files)
+│   └── planning/ (2 files)
 ├── scripts/ (10 files, 1 folder)  # Installed-package acceptance
 ├── src/
 │   └── treestamp/ (34 files)  # Shared model and terminal editor
@@ -272,7 +272,7 @@ The alternate styles below are generated from the same tree and checked for fres
 |-- assets/ (2 files, 1 folder)
 |-- docs/  # Project documentation
 |   |-- adr/ (11 files)
-|   `-- planning/ (3 files)
+|   `-- planning/ (2 files)
 |-- scripts/ (10 files, 1 folder)  # Installed-package acceptance
 |-- src/
 |   `-- treestamp/ (34 files)  # Shared model and terminal editor

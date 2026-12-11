@@ -83,7 +83,6 @@ class Model:
                 spec.kind,
                 spec.target,
                 spec.annotation,
-                align_annotations=self.align_annotations,
             )
             for _, spec in self.nodes
         )
@@ -409,10 +408,10 @@ def test_unsupported_entries_are_rejected_as_document_errors(
         ("link", KIND_SYMLINK, "t  #", "note", False),
         ("link", KIND_SYMLINK, " #", "note", False),
         ("link", KIND_SYMLINK, "", "note", True),
-        ("x ->", KIND_SYMLINK, "t", "", False),
+        ("x ->", KIND_SYMLINK, "t", "", True),
         ("x  #", KIND_SYMLINK, "t", "", False),
         ("x -", KIND_SYMLINK, "t", "", True),
-        ("x ->", KIND_GITLINK, None, "", False),
+        ("x ->", KIND_GITLINK, None, "", True),
         ("x  #", KIND_GITLINK, None, "", False),
         pytest.param("a -> b", KIND_GITLINK, None, "", True, id="registered-arrow"),
         pytest.param(

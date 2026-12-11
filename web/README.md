@@ -6,8 +6,6 @@ The service is a FastAPI application using the core treestamp package. It ships 
 
 Enter a repository on the landing page and choose **Create** for a fresh tree at its root. **Pick a file or folder…** opens the source picker to load an existing treestamp or start from a subtree. **Open this example** opens a bundled snapshot of reponomics/treestamp. **Resume session** offers best-effort recovery of recent work while the required cached data remains available. The [UI flow reference](../docs/ui-flow.md) describes navigation, temporary drafts, note transfer, and Discard changes.
 
-**Align annotations** applies to the editor pane as well as generated text and SVG. Notes line up after the widest visible row; opening or closing folders adjusts the column. Long rows scroll horizontally.
-
 Loaded treestamps preserve supported document formatting when copied or restored. See the [document format](../docs/design.md#document-format) for boundary spacing, line endings, and configuration formatting. The [design reference](../docs/design.md#hosted-http-api) describes the browser's session envelope and HTTP operations.
 
 ## Run locally

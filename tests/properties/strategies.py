@@ -128,8 +128,6 @@ def is_unrepresentable_row(
     kind: str,
     target: str | None,
     annotation: str,
-    *,
-    align_annotations: bool = False,
 ) -> bool:
     """Describe current printed-format limitations, not permanent exclusions.
 
@@ -142,7 +140,7 @@ def is_unrepresentable_row(
         ANNOTATION_DELIMITER in name
         or ARROW in name
         or name.endswith(GITLINK_SUFFIX)
-        or (align_annotations and name.endswith(ARROW.rstrip(" ")))
+        or name.endswith(ARROW.rstrip(" "))
     )
     printed_name = "entry" if registered else _printed_spacing(name)
     suffix = {KIND_DIR: "/", KIND_GITLINK: GITLINK_SUFFIX}.get(kind, "")

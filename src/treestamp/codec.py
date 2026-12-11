@@ -111,24 +111,22 @@ def _row_head(node: Node) -> str:
     return text
 
 
-def _needs_registration(name: str, *, align_annotations: bool = False) -> bool:
+def _needs_registration(name: str) -> bool:
     """Reserve exact identities whose names overlap the active row grammar."""
     return (
         ANNOTATION_DELIMITER in name
         or f" {SYMLINK_ARROW} " in name
         or name.endswith(f" {GITLINK_TAG}")
-        or (align_annotations and name.endswith(f" {SYMLINK_ARROW}"))
+        or name.endswith(f" {SYMLINK_ARROW}")
     )
 
 
-def special_paths(
-    tree: Node, root: str = ".", *, align_annotations: bool = False
-) -> dict[int, str]:
+def special_paths(tree: Node, root: str = ".") -> dict[int, str]:
     """Map printed row indices to exact repository-relative special identities."""
     return {
         row: repo_path(node.path, root)
         for row, node in enumerate(tree.walk(), 1)
-        if _needs_registration(node.name, align_annotations=align_annotations)
+        if _needs_registration(node.name)
     }
 
 
@@ -162,9 +160,7 @@ def render_tree_with_paths(
 
     def visit(node: Node, prefix: str) -> None:
         for index, child in enumerate(node.children):
-            if _needs_registration(
-                child.name, align_annotations=settings.align_annotations
-            ):
+            if _needs_registration(child.name):
                 registered[len(rows)] = repo_path(child.path, settings.root)
             last = index == len(node.children) - 1
             tee, end, pipe = ("├── ", "└── ", "│   ")
@@ -379,8 +375,6 @@ def _registrations(
     paths: Mapping[int, str],
     root: str,
     row_count: int,
-    *,
-    align_annotations: bool = False,
 ) -> dict[int, str]:
     registered: dict[int, str] = {}
     seen: set[str] = set()
@@ -388,9 +382,7 @@ def _registrations(
         if type(row) is not int or not 0 < row < row_count:
             raise MarkerError("special-path row must identify an existing non-root row")
         relative = tree_path(path, root)
-        if not _needs_registration(
-            relative.rsplit("/", 1)[-1], align_annotations=align_annotations
-        ):
+        if not _needs_registration(relative.rsplit("/", 1)[-1]):
             raise MarkerError(
                 "special_paths must register a name containing reserved row syntax"
             )
@@ -420,9 +412,7 @@ def parse_tree(
 ) -> Node:
     """Read structured identities and facts, using registrations before rows."""
     lines = text.splitlines()
-    registered = _registrations(
-        special_paths or {}, root, len(lines), align_annotations=align_annotations
-    )
+    registered = _registrations(special_paths or {}, root, len(lines))
     if not lines:
         raise MarkerError("tree is empty")
     if style is None:

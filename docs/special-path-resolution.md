@@ -20,11 +20,9 @@ These were successful local `parse_document` calls, not measurements of a produc
 
 ## Reserved syntax in filenames
 
-Exact-path registration covers three cases in an entry's own name: the annotation delimiter `  # `, the symlink arrow sequence ` -> `, and a terminal Git-link suffix ` [gitlink]`. For example, the ordinary file `odd -> name` must not become a symlink named `odd`, and the ordinary file `vendor [gitlink]` must not become a Git-link entry named `vendor`. These are supported filenames, not reasons to reject an export.
+Exact-path registration covers four cases in an entry's own name: the annotation delimiter `  # `, the symlink arrow sequence ` -> `, a terminal ` ->`, and a terminal Git-link suffix ` [gitlink]`. For example, the ordinary file `odd -> name` must not become a symlink named `odd`, and the ordinary file `vendor [gitlink]` must not become a Git-link entry named `vendor`. These are supported filenames, not reasons to reject an export.
 
-When annotation alignment is enabled, registration also covers names ending in ` ->`. Alignment padding would otherwise make such a literal filename indistinguishable from a symlink with an empty target. The parser consumes registered names first, then removes annotation padding while retaining the structural space after an empty-target arrow. This additional reservation applies only with alignment enabled, preserving existing output when the option is disabled.
-
-Registration is independent of the selected style and entry kind. A directory or symlink can itself have a syntax-colliding name. The parser consumes the complete registered filename first, then reads only the remaining suffix for the actual kind, target, counts, and annotation. The same rule therefore distinguishes identical displayed heads representing an ordinary file versus a real symlink or Git link. Control and byte escaping continues to apply separately to the displayed name.
+Registration is independent of the selected style, entry kind, and annotation alignment. A directory or symlink can itself have a syntax-colliding name. The parser consumes the complete registered filename first, then reads only the remaining suffix for the actual kind, target, counts, and annotation. The same rule therefore distinguishes identical displayed heads representing an ordinary file versus a real symlink or Git link. Control and byte escaping continues to apply separately to the displayed name.
 
 ## Format
 
@@ -56,13 +54,11 @@ The parser builds a lookup by row and visits the tree rows once. On a registered
 
 The renderer generates row indices and registrations from the same traversal that emits the rows. The round-trip check still verifies exact identities and facts. Row-based resolution replaces the backtracking resolver, its branch limit, and the 100-registration ceiling. This removes combinatorial identity search; it is not a claim that every parser operation has linear complexity.
 
-## Supported editing and transition
+## Supported editing
 
 Annotation text is the only part of a tree that may be edited by hand (see the [document format](design.md#document-format)). Annotation edits do not change row indices or registered identities. Treestamp regenerates registrations after expansions, collapses, hiding, reordering, and other generated structural changes.
 
 Only displayed entries whose own names contain the reserved syntax receive registrations. Hidden entries retain their exact paths in `hidden` instead, and descendants of collapsed directories have no printed rows to register. Ordinary children of specially named directories use the parent identity established by parsing that directory. Regeneration after structural changes updates every affected row index.
-
-The old path-only registration format is rejected with an explicit regeneration error; there is no backtracking compatibility parser. Recreate these treestamps from the repository using the editor. Documents without special registrations remain valid. Existing row-indexed annotation-delimiter registrations also remain readable. Older readers that restrict registrations to annotation-delimiter names reject newly generated arrow/Git-link registrations; the record shape is unchanged, but readers must be upgraded before loading those artifacts. Regenerating cannot recover a literal filename from an old unregistered row already interpreted as a different entry kind; recreate that tree from its repository when necessary.
 
 ## Acceptance checks
 

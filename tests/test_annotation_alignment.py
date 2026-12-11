@@ -169,28 +169,13 @@ def test_arrow_endings_preserve_names_empty_targets_and_target_whitespace(
         children += (Node(wide, wide, "file"),)
     tree = Node(".", "", "dir", children)
     settings = Settings(style=style, align_annotations=aligned)
-    if not aligned and kind == "symlink" and name.endswith(" ->"):
-        # Legacy rows already confuse this name with their first arrow; keep
-        # disabled-mode behavior while testing the aligned registration fix.
-        with pytest.raises(MarkerError, match="cannot represent"):
-            render_tree_with_paths(tree, settings)
-        return
     text, registered = render_tree_with_paths(tree, settings)
-    assert registered == special_paths(tree, align_annotations=aligned)
+    assert registered == special_paths(tree)
     if name.endswith(" ->"):
-        assert bool(registered) is aligned
+        assert registered == {1: name}
     assert (
         parse_tree(text, style, special_paths=registered, align_annotations=aligned)
         == tree
     )
     document = Document(tree, settings)
     assert parse_document(render_region(document).encode()) == document
-
-
-def test_arrow_ending_registrations_require_alignment_setting() -> None:
-    with pytest.raises(MarkerError, match="reserved"):
-        parse_tree("./\n└── literal ->\n", special_paths={1: "literal ->"})
-    tree = parse_tree(
-        "./\n└── literal ->\n", special_paths={1: "literal ->"}, align_annotations=True
-    )
-    assert tree.children[0].name == "literal ->"
