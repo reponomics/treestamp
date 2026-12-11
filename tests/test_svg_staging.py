@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from dataclasses import replace
 from pathlib import Path
 
@@ -189,21 +190,34 @@ def test_external_change_stops_replacement_and_staging(
         assert export.saved.path.is_symlink()
 
 
+@pytest.mark.parametrize(
+    "name",
+    [
+        "[tree].svg",
+        pytest.param(
+            "[tree]*.svg",
+            marks=pytest.mark.skipif(
+                os.name == "nt", reason="Windows filenames cannot contain asterisks"
+            ),
+        ),
+    ],
+)
 def test_stage_preserves_unrelated_index_and_treats_pathspec_characters_literally(
     repo: Repo,
+    name: str,
 ) -> None:
     editor = make_editor(repo)
-    export = operation(editor, "[tree]*.svg")
-    repo.write("other.svg", "leave untracked")
+    export = operation(editor, name)
+    repo.write("t.svg", "leave untracked even though it matches the glob")
     repo.write("readme", "new staged text")
     repo.add("readme")
     before = repo.git("ls-files", "--stage")
     export.stage()
     after = repo.git("ls-files", "--stage")
     assert all(line in after.splitlines() for line in before.splitlines())
-    assert "other.svg" not in repo.git("ls-files").splitlines()
-    assert repo.git_bytes("show", ":[tree]*.svg") == export.saved.content
-    assert "[tree]*.svg" not in editor.preview()
+    assert "t.svg" not in repo.git("ls-files").splitlines()
+    assert repo.git_bytes("show", f":{name}") == export.saved.content
+    assert name not in editor.preview()
 
 
 def test_stage_honors_git_clean_filters(repo: Repo) -> None:
@@ -250,7 +264,18 @@ def test_stage_rejects_newly_ignored_svg(repo: Repo) -> None:
 
 @pytest.mark.parametrize(
     ("executable", "filemode", "expected"),
-    [(False, True, "100644"), (True, True, "100755"), (True, False, "100644")],
+    [
+        (False, True, "100644"),
+        pytest.param(
+            True,
+            True,
+            "100755",
+            marks=pytest.mark.skipif(
+                os.name == "nt", reason="Windows chmod cannot set executable bits"
+            ),
+        ),
+        (True, False, "100644"),
+    ],
 )
 def test_stage_preserves_git_executable_mode(
     repo: Repo, executable: bool, filemode: bool, expected: str

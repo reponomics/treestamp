@@ -37,6 +37,7 @@ def test_insert_preserves_surroundings_and_adopts_saved_document(
     path = editor.state.root / "guide.md"
     path.write_bytes(content)
     path.chmod(0o640)
+    original_mode = stat.S_IMODE(path.stat().st_mode)
     editor.state.session.set_annotation("readme", "Inserted note")
     draft = editor.state.session.state()
     region = editor.region_text().encode()
@@ -46,7 +47,7 @@ def test_insert_preserves_surroundings_and_adopts_saved_document(
     assert path.read_bytes() == content
     editor.insert(saved, line)
     assert path.read_bytes() == prefix + region + suffix
-    assert stat.S_IMODE(path.stat().st_mode) == 0o640
+    assert stat.S_IMODE(path.stat().st_mode) == original_mode
     assert editor.state.document_path == path
     assert not editor.dirty
     assert editor.state.session.state() == draft

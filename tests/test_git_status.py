@@ -1,5 +1,7 @@
 """Git-aware document visibility and relevant structural notices."""
 
+import os
+
 import pytest
 
 from treestamp.git_status import repository_status
@@ -109,8 +111,22 @@ def test_staged_only_changes_and_ignored_files_do_not_warn(repo: Repo) -> None:
     assert not repository_status(repo.path).has_unstaged_structure(".")
 
 
-def test_nul_delimited_paths_preserve_unusual_names(repo: Repo) -> None:
-    names = {"docs/a\nb.md", "docs/[guide].md", "docs/café.md"}
+@pytest.mark.parametrize(
+    "extra_name",
+    [
+        "docs/spaced name.md",
+        pytest.param(
+            "docs/a\nb.md",
+            marks=pytest.mark.skipif(
+                os.name == "nt", reason="Windows filenames cannot contain newlines"
+            ),
+        ),
+    ],
+)
+def test_nul_delimited_paths_preserve_unusual_names(
+    repo: Repo, extra_name: str
+) -> None:
+    names = {extra_name, "docs/[guide].md", "docs/café.md"}
     for name in names:
         repo.write(name)
     status = repository_status(repo.path)

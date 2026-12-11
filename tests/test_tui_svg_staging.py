@@ -37,6 +37,7 @@ def test_keyboard_guided_export_stages_current_svg_and_inserts_image(
     document = "README.md"
     original = "# Project\n\nDetails\n"
     repo.write(document, original)
+    original_lines = repo.read_bytes(document).splitlines(keepends=True)
     (repo.path / "docs").mkdir()
     editor = make_editor(repo)
     svg = "docs/structure.svg"
@@ -90,9 +91,9 @@ def test_keyboard_guided_export_stages_current_svg_and_inserts_image(
             assert repo.git_bytes("show", f":{svg}") == saved
             assert repo.git_bytes("show", f":{document}") == original.encode()
             inserted = repo.read_bytes(document)
-            assert inserted.startswith(b"# Project\n\n<picture>")
+            assert inserted.startswith(b"".join(original_lines[:2]) + b"<picture>")
             assert f'src="{svg}"'.encode() in inserted
-            assert inserted.endswith(b"Details\n")
+            assert inserted.endswith(original_lines[-1])
 
             await press(pilot, "t", "w")
             assert not editor.dirty

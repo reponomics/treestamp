@@ -72,6 +72,7 @@ def test_insertion_preserves_bom_crlf_mode_index_and_snapshot(
     repo.add("README.md")
     path = repo.path / "README.md"
     path.chmod(0o640)
+    original_mode = path.stat().st_mode & 0o777
     index = (repo.path / ".git/index").read_bytes()
     snapshot = editor.state.snapshot
     operation = save_operation(editor)
@@ -81,7 +82,7 @@ def test_insertion_preserves_bom_crlf_mode_index_and_snapshot(
         path.read_bytes()
         == b"\xef\xbb\xbf# Project\r\n![Project structure](tree.svg)\r\nEnd"
     )
-    assert path.stat().st_mode & 0o777 == 0o640
+    assert path.stat().st_mode & 0o777 == original_mode
     assert (repo.path / ".git/index").read_bytes() == index
     assert editor.state.snapshot is snapshot
 
