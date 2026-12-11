@@ -201,10 +201,13 @@ def _metadata(text: str) -> tuple[Settings, frozenset[str], dict[int, str]]:
         raise MarkerError("document metadata is nested too deeply") from None
     except tomllib.TOMLDecodeError as exc:
         raise MarkerError(f"invalid document metadata: {exc}") from exc
-    unknown = values.keys() - {"root", "hidden", "special_paths"}
+    unknown = values.keys() - {"root", "hidden", "special_paths", "align_annotations"}
     if unknown:
         raise MarkerError(f"unknown document settings: {', '.join(sorted(unknown))}")
-    settings = Settings(root=read_path_value(values.get("root", ".")))
+    settings = Settings(
+        root=read_path_value(values.get("root", ".")),
+        align_annotations=values.get("align_annotations", False),
+    )
     hidden = _path_array(values.get("hidden", []), "hidden", settings.root)
     special = _special_path_array(values.get("special_paths", []))
     return settings, hidden, special
@@ -260,7 +263,13 @@ def _parse_interior(interior: bytes) -> Document:
     text, attribution = _split_attribution(text)
     body = _unfence(text)
     style = detect_style(body, fenced=body != text)
-    tree = parse_tree(body, style, root=settings.root, special_paths=special)
+    tree = parse_tree(
+        body,
+        style,
+        root=settings.root,
+        special_paths=special,
+        align_annotations=settings.align_annotations,
+    )
     collapsed = [node for node in tree.walk() if node.is_dir and not node.children]
     visibility = {bool(node.files or node.dirs) for node in collapsed}
     if len(visibility) > 1:
@@ -370,6 +379,8 @@ def _settings_text(document: Document, registered: dict[int, str]) -> str:
     rows = []
     if document.settings.root != ".":
         rows.append(f"root = {_path_literal(document.settings.root)}")
+    if document.settings.align_annotations:
+        rows.append("align_annotations = true")
     hidden = normalized_hidden(document)
     if hidden:
         values = [_path_literal(path) for path in sorted(hidden)]

@@ -124,7 +124,12 @@ def _printed_spacing(text: str) -> str:
 
 
 def is_unrepresentable_row(
-    name: str, kind: str, target: str | None, annotation: str
+    name: str,
+    kind: str,
+    target: str | None,
+    annotation: str,
+    *,
+    align_annotations: bool = False,
 ) -> bool:
     """Describe current printed-format limitations, not permanent exclusions.
 
@@ -134,7 +139,10 @@ def is_unrepresentable_row(
     Registered special names are consumed before either split.
     """
     registered = (
-        ANNOTATION_DELIMITER in name or ARROW in name or name.endswith(GITLINK_SUFFIX)
+        ANNOTATION_DELIMITER in name
+        or ARROW in name
+        or name.endswith(GITLINK_SUFFIX)
+        or (align_annotations and name.endswith(ARROW.rstrip(" ")))
     )
     printed_name = "entry" if registered else _printed_spacing(name)
     suffix = {KIND_DIR: "/", KIND_GITLINK: GITLINK_SUFFIX}.get(kind, "")

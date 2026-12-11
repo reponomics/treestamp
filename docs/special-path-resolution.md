@@ -22,6 +22,8 @@ These were successful local `parse_document` calls, not measurements of a produc
 
 Exact-path registration covers three cases in an entry's own name: the annotation delimiter `  # `, the symlink arrow sequence ` -> `, and a terminal Git-link suffix ` [gitlink]`. For example, the ordinary file `odd -> name` must not become a symlink named `odd`, and the ordinary file `vendor [gitlink]` must not become a Git-link entry named `vendor`. These are supported filenames, not reasons to reject an export.
 
+When annotation alignment is enabled, registration also covers names ending in ` ->`. Alignment padding would otherwise make such a literal filename indistinguishable from a symlink with an empty target. The parser consumes registered names first, then removes annotation padding while retaining the structural space after an empty-target arrow. This additional reservation applies only with alignment enabled, preserving existing output when the option is disabled.
+
 Registration is independent of the selected style and entry kind. A directory or symlink can itself have a syntax-colliding name. The parser consumes the complete registered filename first, then reads only the remaining suffix for the actual kind, target, counts, and annotation. The same rule therefore distinguishes identical displayed heads representing an ordinary file versus a real symlink or Git link. Control and byte escaping continues to apply separately to the displayed name.
 
 ## Format

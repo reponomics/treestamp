@@ -33,19 +33,24 @@ def post_op(
 
 @pytest.mark.parametrize("style", ["unicode", "ascii"])
 @pytest.mark.parametrize("counts", [True, False])
+@pytest.mark.parametrize("aligned", [True, False])
 @pytest.mark.parametrize("root", [".", "sub"])
 def test_equivalent_session_operations(
-    client: TestClient, repo: Repo, style: str, counts: bool, root: str
+    client: TestClient, repo: Repo, style: str, counts: bool, root: str, aligned: bool
 ) -> None:
     response = client.get(
         "/api/preview", params={"url": "o/r", "root": root, "document": ""}
     )
     assert response.status_code == 200, response.text
     body = response.json()
-    settings = Settings(root=root, style=style, show_counts=counts)
+    settings = Settings(
+        root=root, style=style, show_counts=counts, align_annotations=aligned
+    )
     snapshot = capture_snapshot(repo.path / root)
     local = TreeSession(snapshot.tree, settings)
-    body["state"]["curation"]["settings"].update(style=style, show_counts=counts)
+    body["state"]["curation"]["settings"].update(
+        style=style, show_counts=counts, align_annotations=aligned
+    )
     body = post_op(client, body, "restore")
     assert body["region"] == render_region(Document(local.printed_tree(), settings))
     directory = "sub" if root == "." else "deep"
@@ -67,7 +72,7 @@ def test_equivalent_session_operations(
 def test_loaded_documents_exchange_between_editors(
     client: TestClient, repo: Repo, comment: bytes
 ) -> None:
-    settings = Settings(root="sub", attribution=True)
+    settings = Settings(root="sub", attribution=True, align_annotations=True)
     local = TreeSession(capture_snapshot(repo.path / "sub").tree, settings)
     local.expand("deep")
     local.set_annotation("deep/leaf.txt", "local note")

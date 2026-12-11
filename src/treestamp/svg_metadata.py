@@ -17,7 +17,7 @@ from xml.sax.saxutils import quoteattr
 
 from treestamp.document import Document, extract_region, parse_document, render_region
 from treestamp.errors import MarkerError
-from treestamp.model import MAX_DEPTH, Settings
+from treestamp.model import MAX_DEPTH
 
 SVG_NAMESPACE = "http://www.w3.org/2000/svg"
 PAYLOAD_NAMESPACE = "urn:treestamp:svg:1"
@@ -92,11 +92,10 @@ def apply_text_preferences(
     Hosted export and SVG metadata use the same contradiction checks. The
     existing codec remains authoritative for every observable document fact.
     """
-    settings = Settings(
-        root=document.settings.root,
+    settings = replace(
+        document.settings,
         style=text_style,
         show_counts=show_counts,
-        attribution=document.settings.attribution,
     )
     preferred = replace(document, settings=settings)
     if render_region(preferred) != render_region(document):

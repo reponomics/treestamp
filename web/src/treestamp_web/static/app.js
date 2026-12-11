@@ -33,6 +33,7 @@ const fields = {
   root: document.getElementById("root"),
   show_counts: document.getElementById("show_counts"),
   attribution: document.getElementById("attribution"),
+  align_annotations: document.getElementById("align_annotations"),
   document: document.getElementById("document"),
 };
 const visitRepo = document.getElementById("visit-repo");
@@ -98,6 +99,7 @@ function formValues() {
     style: fields.style.value,
     show_counts: fields.show_counts.checked,
     attribution: fields.attribution.checked,
+    align_annotations: fields.align_annotations.checked,
     root: fields.root.value,
     document: fields.document.value,
   };
@@ -115,6 +117,7 @@ function setValues(values) {
   if ("style" in values) fields.style.value = values.style;
   if ("show_counts" in values) fields.show_counts.checked = values.show_counts;
   if ("attribution" in values) fields.attribution.checked = values.attribution;
+  if ("align_annotations" in values) fields.align_annotations.checked = values.align_annotations;
   if ("root" in values) fields.root.value = values.root;
   if ("document" in values) fields.document.value = values.document;
 }
@@ -619,6 +622,7 @@ async function sendOperation(type, path, text) {
     fields.style.value = accepted.state.curation.settings.style;
     fields.show_counts.checked = accepted.state.curation.settings.show_counts;
     fields.attribution.checked = Boolean(accepted.state.curation.settings.attribution);
+    fields.align_annotations.checked = Boolean(accepted.state.curation.settings.align_annotations);
     reveal.checked = Boolean(accepted.revealed);
   }
   return saved;
@@ -903,7 +907,7 @@ resetConfirm.addEventListener("click", async () => {
 });
 
 // Presentation changes apply to the current draft; entry choices stay provisional.
-for (const name of ["style", "show_counts", "attribution"]) {
+for (const name of ["style", "show_counts", "attribution", "align_annotations"]) {
   fields[name].addEventListener("change", () => { if (editor) operate("present"); });
 }
 reveal.addEventListener("change", () => { if (editor) operate("restore"); });

@@ -11,6 +11,7 @@ Counts and targets are regenerated facts, not saved curation.
 from __future__ import annotations
 
 import re
+import unicodedata
 from dataclasses import replace
 from typing import TYPE_CHECKING
 
@@ -110,30 +111,37 @@ def _row_head(node: Node) -> str:
     return text
 
 
-def _needs_registration(name: str) -> bool:
-    """Reserve exact identities independently of entry kind or output style."""
+def _needs_registration(name: str, *, align_annotations: bool = False) -> bool:
+    """Reserve exact identities whose names overlap the active row grammar."""
     return (
         ANNOTATION_DELIMITER in name
         or f" {SYMLINK_ARROW} " in name
         or name.endswith(f" {GITLINK_TAG}")
+        or (align_annotations and name.endswith(f" {SYMLINK_ARROW}"))
     )
 
 
-def special_paths(tree: Node, root: str = ".") -> dict[int, str]:
+def special_paths(
+    tree: Node, root: str = ".", *, align_annotations: bool = False
+) -> dict[int, str]:
     """Map printed row indices to exact repository-relative special identities."""
     return {
         row: repo_path(node.path, root)
         for row, node in enumerate(tree.walk(), 1)
-        if _needs_registration(node.name)
+        if _needs_registration(node.name, align_annotations=align_annotations)
     }
 
 
-def _row(node: Node) -> str:
-    text = _row_head(node)
-    annotation = normalize_annotation(node.annotation)
-    if annotation:
-        text += ANNOTATION_DELIMITER + annotation
-    return text
+def text_width(text: str) -> int:
+    """Count monospace columns, with narrow ambiguous and zero-width combining marks."""
+    return sum(
+        0
+        if unicodedata.combining(char) or unicodedata.category(char) in {"Mn", "Me"}
+        else 2
+        if unicodedata.east_asian_width(char) in {"W", "F"}
+        else 1
+        for char in text
+    )
 
 
 def render_tree(tree: Node, settings: Settings, *, fenced: bool = False) -> str:
@@ -149,22 +157,43 @@ def render_tree_with_paths(
 ) -> tuple[str, dict[int, str]]:
     """Emit rows and their special-path registrations in the same traversal."""
     validate_tree(tree)
-    rows = [_row(tree)]
+    rows = [(_row_head(tree), normalize_annotation(tree.annotation))]
     registered: dict[int, str] = {}
 
     def visit(node: Node, prefix: str) -> None:
         for index, child in enumerate(node.children):
-            if _needs_registration(child.name):
+            if _needs_registration(
+                child.name, align_annotations=settings.align_annotations
+            ):
                 registered[len(rows)] = repo_path(child.path, settings.root)
             last = index == len(node.children) - 1
             tee, end, pipe = ("├── ", "└── ", "│   ")
             if settings.style == "ascii":
                 tee, end, pipe = ("|-- ", "`-- ", "|   ")
-            rows.append(prefix + (end if last else tee) + _row(child))
+            rows.append(
+                (
+                    prefix + (end if last else tee) + _row_head(child),
+                    normalize_annotation(child.annotation),
+                )
+            )
             visit(child, prefix + ("    " if last else pipe))
 
     visit(tree, "")
-    text = "\n".join(rows) + "\n"
+    column = (
+        max(text_width(head) for head, _ in rows) if settings.align_annotations else 0
+    )
+    text = (
+        "\n".join(
+            head
+            + (
+                " " * max(0, column - text_width(head)) + ANNOTATION_DELIMITER + note
+                if note
+                else ""
+            )
+            for head, note in rows
+        )
+        + "\n"
+    )
     _check_rendered_tree(tree, text, settings, registered)
     if fenced:
         # These styles prefix every physical row with './' or a connector, so
@@ -193,6 +222,7 @@ def _check_rendered_tree(
             settings.style,
             root=settings.root,
             special_paths=registered,
+            align_annotations=settings.align_annotations,
         )
     except MarkerError as exc:
         raise MarkerError(
@@ -227,13 +257,28 @@ def _counts(rest: str) -> dict[str, int]:
     return counts
 
 
+def _without_annotation_padding(head: str) -> str:
+    trimmed = head.rstrip(" ")
+    # An empty target owns one space after the first arrow. Literal filenames
+    # ending in that arrow are registered before aligned suffixes are parsed.
+    empty_target = (
+        trimmed != head
+        and trimmed.endswith(f" {SYMLINK_ARROW}")
+        and f" {SYMLINK_ARROW} " not in trimmed
+    )
+    return trimmed + " " if empty_target else trimmed
+
+
 def _parse_row(
     text: str,
     parent: str,
     *,
     root: bool = False,
+    align_annotations: bool = False,
 ) -> Node:
-    head, _, tail = text.partition(ANNOTATION_DELIMITER)
+    head, separator, tail = text.partition(ANNOTATION_DELIMITER)
+    if separator and align_annotations:
+        head = _without_annotation_padding(head)
     annotation = normalize_annotation(tail)
     if root:
         if head not in (".", "./"):  # a hand-written tree may omit the slash
@@ -305,7 +350,9 @@ def detect_style(text: str, *, fenced: bool = False) -> str:
     return "unicode"
 
 
-def _registered_row(text: str, parent: str, path: str) -> Node:
+def _registered_row(
+    text: str, parent: str, path: str, *, align_annotations: bool = False
+) -> Node:
     """Consume one exact registered name; only its suffix remains to parse."""
     directory, _, name = path.rpartition("/")
     if directory != parent:
@@ -314,18 +361,26 @@ def _registered_row(text: str, parent: str, path: str) -> Node:
     if not text.startswith(printed):
         raise MarkerError("special-path name does not match its registered row")
     suffix = text[len(printed) :]
+    if align_annotations:
+        head, separator, tail = suffix.partition(ANNOTATION_DELIMITER)
+        if separator:
+            suffix = _without_annotation_padding(head) + separator + tail
     if suffix and not suffix.startswith(
         ("/", " [gitlink]", " -> ", ANNOTATION_DELIMITER)
     ):
         raise MarkerError("invalid suffix after registered special-path name")
-    node = _parse_row("entry" + suffix, parent)
+    node = _parse_row("entry" + suffix, parent, align_annotations=align_annotations)
     if node.name != "entry":
         raise MarkerError("invalid suffix after registered special-path name")
     return replace(node, name=name, path=path)
 
 
 def _registrations(
-    paths: Mapping[int, str], root: str, row_count: int
+    paths: Mapping[int, str],
+    root: str,
+    row_count: int,
+    *,
+    align_annotations: bool = False,
 ) -> dict[int, str]:
     registered: dict[int, str] = {}
     seen: set[str] = set()
@@ -333,7 +388,9 @@ def _registrations(
         if type(row) is not int or not 0 < row < row_count:
             raise MarkerError("special-path row must identify an existing non-root row")
         relative = tree_path(path, root)
-        if not _needs_registration(relative.rsplit("/", 1)[-1]):
+        if not _needs_registration(
+            relative.rsplit("/", 1)[-1], align_annotations=align_annotations
+        ):
             raise MarkerError(
                 "special_paths must register a name containing reserved row syntax"
             )
@@ -359,10 +416,13 @@ def parse_tree(
     *,
     root: str = ".",
     special_paths: Mapping[int, str] | None = None,
+    align_annotations: bool = False,
 ) -> Node:
     """Read structured identities and facts, using registrations before rows."""
     lines = text.splitlines()
-    registered = _registrations(special_paths or {}, root, len(lines))
+    registered = _registrations(
+        special_paths or {}, root, len(lines), align_annotations=align_annotations
+    )
     if not lines:
         raise MarkerError("tree is empty")
     if style is None:
@@ -371,7 +431,7 @@ def parse_tree(
         raise MarkerError(LIST_STYLE_REMOVED)
     if style not in TEXT_STYLES:
         raise MarkerError(f"unknown tree style: {style!r}")
-    root_node = _parse_row(lines[0], "", root=True)
+    root_node = _parse_row(lines[0], "", root=True, align_annotations=align_annotations)
     nodes = {"": root_node}
     children: dict[str, list[str]] = {"": []}
     stack = [root_node]
@@ -380,9 +440,11 @@ def parse_tree(
         parent = _row_parent(stack, depth)
         stack = stack[:depth]
         node = (
-            _registered_row(row, parent.path, registered[index])
+            _registered_row(
+                row, parent.path, registered[index], align_annotations=align_annotations
+            )
             if index in registered
-            else _parse_row(row, parent.path)
+            else _parse_row(row, parent.path, align_annotations=align_annotations)
         )
         if node.path in nodes:
             raise MarkerError(f"duplicate tree path: {node.path!r}")

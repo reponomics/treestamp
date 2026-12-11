@@ -75,6 +75,12 @@ def _toggle_attribution(session: TreeSession) -> str:
     )
 
 
+def _toggle_alignment(session: TreeSession) -> str:
+    enabled = not session.settings.align_annotations
+    session.settings = replace(session.settings, align_annotations=enabled)
+    return "Output annotations aligned." if enabled else "Output annotations inline."
+
+
 class TreestampApp(App[bool]):
     """Edit a TreeSession; File operations are delegated to the controller."""
 
@@ -94,6 +100,7 @@ class TreestampApp(App[bool]):
         Binding("c", "counts", "Counts"),
         Binding("s", "style", "Style"),
         Binding("t", "attribution", "Footer", tooltip="Toggle the attribution trailer"),
+        Binding("A", "alignment", "Align", tooltip="Align annotations in output"),
         Binding("v", "preview", "Preview"),
         Binding("y", "copy", "Copy MD", tooltip="Copy the complete Markdown treestamp"),
         Binding("e", "svg_export", "SVG", tooltip="Save or copy SVG"),
@@ -257,6 +264,7 @@ class TreestampApp(App[bool]):
             f"Counts: {'on' if self.session.show_counts else 'off'} · "
             f"{STYLE_LABELS[self.session.settings.style]} · "
             f"Footer: {'on' if self.session.settings.attribution else 'off'} · "
+            f"Align: {'on' if self.session.settings.align_annotations else 'off'} · "
             f"Hidden: {files + dirs}"
         )
         if status is None:
@@ -379,6 +387,9 @@ class TreestampApp(App[bool]):
 
     async def action_attribution(self) -> None:
         await self._edit_and_refresh(partial(_toggle_attribution, self.session))
+
+    async def action_alignment(self) -> None:
+        await self._edit_and_refresh(partial(_toggle_alignment, self.session))
 
     def action_annotate(self) -> None:
         self._sync_cursor()

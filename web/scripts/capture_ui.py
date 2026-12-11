@@ -142,6 +142,21 @@ def show_svg(page: Page) -> None:
     visible(page, "#svg-image")
 
 
+def show_aligned_markdown(page: Page) -> None:
+    page.locator("#tab-editor").click()
+    show_settings(page)
+    with page.expect_response(
+        lambda response: (
+            response.url.endswith("/api/op") and response.request.method == "POST"
+        )
+    ):
+        page.locator("#align_annotations").check()
+    if page.locator("#settings:popover-open").count():
+        page.locator('#settings [popovertargetaction="hide"]').click()
+    page.locator("#tab-stamp").click()
+    visible(page, "#stamp-panel")
+
+
 def show_info(page: Page) -> None:
     page.locator("#tab-info").click()
     visible(page, "#info-panel")
@@ -245,6 +260,7 @@ def capture_profile(
         ("settings", lambda: show_settings(page)),
         ("discard", lambda: show_reset(page)),
         ("markdown", lambda: show_markdown(page)),
+        ("aligned-markdown", lambda: show_aligned_markdown(page)),
         ("svg", lambda: show_svg(page)),
         ("info", lambda: show_info(page)),
         ("returning-entry", lambda: show_return(page)),

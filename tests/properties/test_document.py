@@ -63,6 +63,7 @@ class Model:
     style: str
     show_counts: bool
     attribution: bool
+    align_annotations: bool = False
     nodes: list[tuple[str, GeneratedEntry]] = field(compare=False, default_factory=list)
 
     def __post_init__(self) -> None:
@@ -77,7 +78,13 @@ class Model:
     @property
     def unrepresentable(self) -> bool:
         return any(
-            is_unrepresentable_row(spec.name, spec.kind, spec.target, spec.annotation)
+            is_unrepresentable_row(
+                spec.name,
+                spec.kind,
+                spec.target,
+                spec.annotation,
+                align_annotations=self.align_annotations,
+            )
             for _, spec in self.nodes
         )
 
@@ -115,7 +122,13 @@ class Model:
         tree = Node(
             ".", "", KIND_DIR, build(self.children, ""), None, self.root_annotation
         )
-        settings = Settings(self.root, self.style, self.show_counts, self.attribution)
+        settings = Settings(
+            self.root,
+            self.style,
+            self.show_counts,
+            self.attribution,
+            self.align_annotations,
+        )
         return Document(tree, settings, self.hidden())
 
     def facts(self) -> list[Fact]:
@@ -150,6 +163,7 @@ class Model:
             self.style if self.children else "unicode",
             self.show_counts if collapsed else True,
             self.attribution,
+            self.align_annotations,
         )
 
 
@@ -228,6 +242,7 @@ def models(draw: st.DrawFn) -> Model:
         style=draw(st.sampled_from(("unicode", "ascii"))),
         show_counts=show_counts,
         attribution=draw(st.booleans()),
+        align_annotations=draw(st.booleans()),
     )
 
 

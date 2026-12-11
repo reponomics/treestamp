@@ -158,6 +158,7 @@ def captured_states(draw: st.DrawFn) -> tuple[Node, SessionState]:
     settings = Settings(
         show_counts=draw(st.booleans()),
         style=draw(st.sampled_from(("unicode", "ascii"))),
+        align_annotations=draw(st.booleans()),
     )
     return target, SessionState(
         settings, frozenset(expanded), frozenset(hidden), annotated

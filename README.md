@@ -83,6 +83,8 @@ For new users, `treestamp` opens the editor with a tree rooted at the current wo
 
 Use the editor to expand the important parts of the directory tree, hide the dotfiles or any other distractions, and add helpful notes.
 
+Enable **Align output annotations** in the web editor's settings, or press <kbd>A</kbd> in the terminal editor, to align notes in generated text and SVG treestamps. The choice is retained when you load or update the treestamp.
+
 **Terminal**
 
 ![Terminal editor: hide a directory, annotate the entry point, and preview the finished tree.](https://raw.githubusercontent.com/reponomics/treestamp/main/assets/demos/terminal.gif)
@@ -241,11 +243,11 @@ hidden = [
 ├── assets/ (2 files, 1 folder)
 ├── docs/  # Project documentation
 │   ├── adr/ (11 files)
-│   └── planning/ (2 files)
+│   └── planning/ (3 files)
 ├── scripts/ (10 files, 1 folder)  # Installed-package acceptance
 ├── src/
 │   └── treestamp/ (34 files)  # Shared model and terminal editor
-├── tests/ (50 files, 1 folder)  # Contract and integration tests
+├── tests/ (51 files, 1 folder)  # Contract and integration tests
 ├── web/  # Hosted editor: a FastAPI adapter over the same package
 │   ├── scripts/ (3 files)
 │   ├── src/
@@ -270,11 +272,11 @@ The alternate styles below are generated from the same tree and checked for fres
 |-- assets/ (2 files, 1 folder)
 |-- docs/  # Project documentation
 |   |-- adr/ (11 files)
-|   `-- planning/ (2 files)
+|   `-- planning/ (3 files)
 |-- scripts/ (10 files, 1 folder)  # Installed-package acceptance
 |-- src/
 |   `-- treestamp/ (34 files)  # Shared model and terminal editor
-|-- tests/ (50 files, 1 folder)  # Contract and integration tests
+|-- tests/ (51 files, 1 folder)  # Contract and integration tests
 |-- web/  # Hosted editor: a FastAPI adapter over the same package
 |   |-- scripts/ (3 files)
 |   |-- src/

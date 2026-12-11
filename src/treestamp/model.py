@@ -65,6 +65,7 @@ class Settings:
     style: str = "unicode"
     show_counts: bool = True
     attribution: bool = False
+    align_annotations: bool = False
 
     def __post_init__(self) -> None:
         if self.root != ".":
@@ -77,6 +78,8 @@ class Settings:
             raise MarkerError("show_counts must be a boolean")
         if type(self.attribution) is not bool:
             raise MarkerError("attribution must be a boolean")
+        if type(self.align_annotations) is not bool:
+            raise MarkerError("align_annotations must be a boolean")
 
 
 def repo_path(path: str, root: str) -> str:
