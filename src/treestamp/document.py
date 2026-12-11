@@ -556,6 +556,68 @@ def prepare_write(
     return PreparedWrite(destination, content, previous, False, mode, repository)
 
 
+def read_insertion_document(path: Path) -> DocumentSnapshot:
+    """Capture an existing text document without interpreting its Markdown."""
+    if path.suffix.lower() == ".svg":
+        raise MarkerError("Choose a text document; SVG insertion is not supported")
+    saved = _read_snapshot(path)
+    assert saved is not None
+    try:
+        text = saved.content.decode("utf-8-sig")
+    except UnicodeDecodeError as exc:
+        raise MarkerError("Choose a UTF-8 text document") from exc
+    if "\x00" in text:
+        raise MarkerError("Choose a text document; this file contains binary data")
+    return saved
+
+
+def prepare_insertion(
+    document: Document,
+    previous: DocumentSnapshot,
+    line: int,
+    *,
+    repository: Path,
+) -> PreparedWrite:
+    """Insert before a zero-based source line, or after the last source line.
+
+    Preserve surrounding bytes and a UTF-8 BOM. Line selection deliberately does
+    not interpret fences or existing treestamp regions.
+    """
+    return prepare_text_insertion(
+        render_region(document), previous, line, repository=repository
+    )
+
+
+def prepare_text_insertion(
+    text: str,
+    previous: DocumentSnapshot,
+    line: int,
+    *,
+    repository: Path,
+) -> PreparedWrite:
+    """Prepare a source-line insertion while preserving surrounding bytes."""
+    content = previous.content
+    bom = b"\xef\xbb\xbf" if content.startswith(b"\xef\xbb\xbf") else b""
+    body = content[len(bom) :]
+    lines = body.decode("utf-8").splitlines(keepends=True)
+    if not 0 <= line <= len(lines):
+        raise MarkerError("Insertion line is outside the document")
+    offset = len("".join(lines[:line]).encode("utf-8"))
+    prefix, suffix = body[:offset], body[offset:]
+    eol = b"\r\n" if b"\r\n" in body else b"\n"
+    region = text.encode("utf-8", "surrogateescape").replace(b"\n", eol)
+    separator = eol if prefix and not prefix.endswith(b"\n") else b""
+    mode = stat.S_IMODE(previous.path.stat().st_mode)
+    return PreparedWrite(
+        previous.path,
+        bom + prefix + separator + region + suffix,
+        previous,
+        False,
+        mode,
+        repository,
+    )
+
+
 def _check_current(prepared: PreparedWrite) -> None:
     if prepared.repository is not None:
         document_path(

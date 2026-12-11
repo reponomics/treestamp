@@ -6,9 +6,9 @@ from functools import partial
 from typing import TYPE_CHECKING, ClassVar
 
 from textual.binding import Binding
-from textual.containers import Vertical, VerticalScroll
+from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.screen import ModalScreen
-from textual.widgets import Label, ListItem, ListView, Rule, Static
+from textual.widgets import Button, Label, ListItem, ListView, Rule, Static
 
 from treestamp.errors import TreestampError
 from treestamp.session import TreeSession
@@ -29,7 +29,7 @@ class PlacementChoiceScreen(ModalScreen[bool]):
     """Offer placement once, before editing a newly loaded draft."""
 
     BINDINGS: ClassVar[list[BindingType]] = [
-        Binding("enter,y,Y", "place", "Transfer notes", priority=True),
+        Binding("enter,y,Y", "place", "Transfer notes"),
         Binding("escape,n,N", "skip", "Continue without them", priority=True),
     ]
     DEFAULT_CSS = """
@@ -39,7 +39,8 @@ class PlacementChoiceScreen(ModalScreen[bool]):
     #placement-choice Static { height: auto; }
     #placement-choice-title { text-style: bold; margin-bottom: 1; }
     #placement-choice-summary { margin-bottom: 1; }
-    #placement-choice-keys { margin-top: 1; }
+    #placement-choice-keys { height: 1; margin-top: 1; }
+    #placement-choice-keys Button { height: 1; min-width: 8; border: none; }
     """
 
     def __init__(self, count: int) -> None:
@@ -52,7 +53,6 @@ class PlacementChoiceScreen(ModalScreen[bool]):
             if self.count == 1
             else "notes refer to paths that are"
         )
-        pronoun = "it" if self.count == 1 else "them"
         with Vertical(id="placement-choice"):
             yield Static(
                 "Transfer notes?",
@@ -69,11 +69,15 @@ class PlacementChoiceScreen(ModalScreen[bool]):
                 "Your document remains unchanged until you write it.",
                 markup=False,
             )
-            yield Static(
-                f"Enter Transfer notes\nEsc Continue without {pronoun}",
-                markup=False,
-                id="placement-choice-keys",
-            )
+            with Horizontal(id="placement-choice-keys"):
+                yield Button(
+                    "Enter Transfer", variant="primary", id="placement-transfer"
+                )
+                yield Button("Esc Skip", id="placement-skip")
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        event.stop()
+        self.dismiss(event.button.id == "placement-transfer")
 
     def action_place(self) -> None:
         self.dismiss(True)
@@ -89,18 +93,16 @@ class PlacementConfirmScreen(ConfirmScreen):
     PlacementConfirmScreen .confirm-panel { max-height: 90%; }
     PlacementConfirmScreen VerticalScroll { height: auto; max-height: 1fr; }
     PlacementConfirmScreen #confirmation { height: auto; }
-    PlacementConfirmScreen #placement-confirm-keys { height: auto; }
+
     """
 
     def compose(self) -> ComposeResult:
         with Vertical(classes="confirm-panel"):
             with VerticalScroll():
                 yield Static(safe_text(self.message), markup=False, id="confirmation")
-            yield Static(
-                "y Replace   Esc / n / Enter Cancel",
-                markup=False,
-                id="placement-confirm-keys",
-            )
+            with Horizontal(id="confirm-actions"):
+                yield Button("Y Replace", id="confirm-yes")
+                yield Button("Esc Keep note", variant="primary", id="confirm-no")
 
 
 class ReconcileScreen(ModalScreen[str]):
