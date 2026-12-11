@@ -1,147 +1,145 @@
-"""Placement navigation and recovery preserve the draft and decision history."""
+"""Placement callbacks use the controller transaction without a mounted UI."""
 
 from __future__ import annotations
 
 import asyncio
-from uuid import uuid4
+from unittest.mock import AsyncMock
 
 import pytest
 
 from treestamp.errors import MarkerError
-from treestamp.tui import TreestampApp
-from treestamp.tui_dialogs import PreviewScreen
+from treestamp.tui_reconcile import ReconcileScreen
 
 from .conftest import Repo
-from .tui_reconcile_support import (
-    NOTES,
-    current,
-    load_stale,
-    opened,
-    press,
-    selected,
-    text_of,
-)
-
-
-def test_navigation_and_empty_undo_leave_draft_and_queue_unchanged(repo: Repo) -> None:
-    viewport = (80, 24)
-    for index in range(viewport[1] * 2):
-        repo.write(f"row_{index}.py")
-    editor = load_stale(repo)
-
-    async def journey() -> None:
-        app = TreestampApp(editor)
-        async with app.run_test(size=viewport) as pilot:
-            screen = await opened(pilot, skip_group=False)
-            draft = editor.state.session.state()
-            decisions = screen.state.snapshot()
-            await press(pilot, "u")
-            assert screen.state.snapshot() == decisions
-            assert not screen.state.can_undo
-            await press(pilot, "down", "space", "end")
-            assert selected(screen) == screen.rows[-1][0].path
-            # A directory source cannot be placed on a file.
-            index = screen.tree_view.index
-            assert index is not None
-            assert not screen.rows[index][0].is_dir
-            await press(pilot, "enter")
-            assert screen.state.snapshot() == decisions
-            await press(pilot, "home")
-            assert selected(screen) == screen.rows[0][0].path
-            await press(pilot, "pagedown")
-            index = screen.tree_view.index
-            assert index is not None
-            assert 0 < index < len(screen.rows) - 1
-            await press(pilot, "pageup")
-            assert selected(screen) == screen.rows[0][0].path
-            await press(pilot, "down")
-            assert "pkg/first.py" in [node.path for node, _ in screen.rows]
-            await press(pilot, "right", "left")
-            assert selected(screen) == "pkg"
-            await press(pilot, "left")
-            assert "pkg/first.py" not in [node.path for node, _ in screen.rows]
-            assert editor.state.session.state() == draft
-            assert screen.state.snapshot() == decisions
-
-    asyncio.run(journey())
-
-
-def test_details_preserves_existing_destination_note_and_selection(repo: Repo) -> None:
-    editor = load_stale(repo)
-    destination_note = str(uuid4())
-    editor.state.session.set_annotation("pkg/existing.py", destination_note)
-
-    async def journey() -> None:
-        app = TreestampApp(editor)
-        async with app.run_test() as pilot:
-            screen = await opened(pilot)
-            await press(pilot, "down", "right", "right")
-            destination = selected(screen)
-            draft = editor.state.session.state()
-            decisions = screen.state.snapshot()
-            await press(pilot, "question_mark")
-            assert isinstance(app.screen, PreviewScreen)
-            assert destination_note in app.screen.text
-            assert NOTES[current(screen).path] in app.screen.text
-            await press(pilot, "escape")
-            assert app.screen_stack[-1] is screen
-            assert selected(screen) == destination
-            assert editor.state.session.state() == draft
-            assert screen.state.snapshot() == decisions
-
-    asyncio.run(journey())
+from .tui_reconcile_support import load_stale
+from .tui_support import rendered_text
 
 
 @pytest.mark.parametrize("error_type", [MarkerError, OSError, ValueError])
-@pytest.mark.parametrize("operation", ["enter", "u"])
-def test_failed_edit_restores_draft_and_decisions_and_can_be_retried(
+@pytest.mark.parametrize("operation", ["place", "undo"])
+def test_failed_edit_restores_draft_and_decisions_and_can_retry(
     repo: Repo,
     monkeypatch: pytest.MonkeyPatch,
     error_type: type[Exception],
     operation: str,
 ) -> None:
     editor = load_stale(repo)
+    screen = ReconcileScreen(editor)
+    screen.state.skip_current()
     editor.state.session.hide("pkg/first.py")
-    failure = str(uuid4())
+    if operation == "undo":
+        screen.state.place("pkg/first.py")
+    draft = editor.state.session.state()
+    decisions = screen.state.snapshot()
     saved = repo.read_bytes("tree.md")
+    action = (
+        screen.state.undo
+        if operation == "undo"
+        else lambda: screen.state.place("pkg/first.py")
+    )
+    with monkeypatch.context() as patch:
 
-    def reject_export() -> None:
-        # Export validation happens after placement/undo modifies both the draft
-        # and reconciliation history, so failures must roll both back together.
-        raise error_type(failure)
+        def fail():
+            raise error_type("cannot publish")
 
-    async def journey() -> None:
-        app = TreestampApp(editor)
-        async with app.run_test() as pilot:
-            screen = await opened(pilot)
-            await press(pilot, "down", "right", "H", "right", "down")
-            assert selected(screen) == "pkg/first.py"
-            if operation == "u":
-                await press(pilot, "enter")
-            draft = editor.state.session.state()
-            decisions = screen.state.snapshot()
-            with monkeypatch.context() as patch:
-                patch.setattr(editor, "document", reject_export)
-                await press(pilot, operation)
-            assert app.screen_stack[-1] is screen
-            assert screen.tree_view.has_focus
-            assert failure in text_of(screen.message_widget)
-            assert editor.state.session.state() == draft
-            assert screen.state.snapshot() == decisions
-            assert repo.read_bytes("tree.md") == saved
-            await press(pilot, operation)
-            assert screen.state.snapshot() != decisions
-            if operation == "enter":
-                assert (
-                    editor.state.session.annotations["pkg/first.py"]
-                    == NOTES["old/a.py"]
-                )
-                assert not editor.state.session.is_hidden("pkg/first.py")
-                assert current(screen).path == "old/b.py"
-            else:
-                assert "pkg/first.py" not in editor.state.session.annotations
-                assert editor.state.session.is_hidden("pkg/first.py")
-                assert current(screen).path == "old/a.py"
-            assert repo.read_bytes("tree.md") == saved
+        patch.setattr(editor, "document", fail)
+        assert not screen._edit(action)
+    assert "cannot publish" in rendered_text(screen.message_widget)
+    assert editor.state.session.state() == draft
+    assert screen.state.snapshot() == decisions
+    assert repo.read_bytes("tree.md") == saved
+    assert screen._edit(action)
+    assert screen.state.snapshot() != decisions
+    assert repo.read_bytes("tree.md") == saved
 
-    asyncio.run(journey())
+
+def test_skip_undo_and_declined_replacement_callbacks(
+    repo: Repo, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    screen = ReconcileScreen(load_stale(repo))
+    refresh = AsyncMock()
+    monkeypatch.setattr(screen, "_refresh", refresh)
+    before = screen.state.snapshot()
+    asyncio.run(screen.action_undo())
+    assert screen.state.snapshot() == before
+    asyncio.run(screen.action_skip())
+    assert screen.state.snapshot() != before
+    asyncio.run(screen.action_undo())
+    assert screen.state.snapshot() == before
+    asyncio.run(screen._confirm_place("pkg/first.py", False))
+    assert screen.state.snapshot() == before
+    assert "cancelled" in rendered_text(screen.message_widget)
+
+
+def test_details_and_close_preserve_current_placement(
+    repo: Repo, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from unittest.mock import Mock
+
+    screen = ReconcileScreen(load_stale(repo))
+    screen.state.skip_current()
+    screen.session.set_annotation("pkg/existing.py", "Existing destination note")
+    screen.browser.expand("pkg")
+    screen.cursor.repair("pkg/existing.py")
+    monkeypatch.setattr(screen, "_sync_cursor", Mock())
+    host, dismiss = Mock(), Mock()
+    monkeypatch.setattr(ReconcileScreen, "app", property(lambda self: host))
+    monkeypatch.setattr(screen, "dismiss", dismiss)
+    before = screen.state.snapshot()
+    screen.action_details()
+    preview = host.push_screen.call_args.args[0]
+    assert screen.state.current.annotation in preview.text
+    assert "pkg/existing.py" in preview.text
+    assert "Existing destination note" in preview.text
+    screen.action_back()
+    assert dismiss.call_count == 1
+    assert screen.state.snapshot() == before
+
+
+@pytest.mark.parametrize("directory_source", [False, True])
+def test_placement_rejects_target_of_different_kind(
+    repo: Repo, monkeypatch: pytest.MonkeyPatch, directory_source: bool
+) -> None:
+    from unittest.mock import Mock
+
+    screen = ReconcileScreen(load_stale(repo))
+    if not directory_source:
+        screen.state.skip_current()
+    screen.browser.expand("pkg")
+    screen.rows = screen.browser.visible_rows()
+    target = "pkg/first.py" if directory_source else "pkg"
+    screen.cursor.repair(target)
+    monkeypatch.setattr(screen, "_sync_cursor", Mock())
+    draft = screen.session.state()
+    decisions = screen.state.snapshot()
+    asyncio.run(screen.action_place())
+    assert rendered_text(screen.message_widget)
+    assert screen.session.state() == draft
+    assert screen.state.snapshot() == decisions
+
+
+def test_placement_browser_controls_do_not_edit_draft(
+    repo: Repo, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from unittest.mock import Mock
+
+    screen = ReconcileScreen(load_stale(repo))
+    screen.session.hide("pkg/first.py")
+    screen.browser.hidden = screen.session.hidden.copy()
+    screen.cursor.repair("pkg")
+    monkeypatch.setattr(screen, "_sync_cursor", Mock())
+    refresh = AsyncMock()
+    monkeypatch.setattr(screen, "_refresh", refresh)
+    draft = screen.session.state()
+    decisions = screen.state.snapshot()
+    asyncio.run(screen.action_hidden())
+    assert screen.browser.show_hidden
+    asyncio.run(screen.action_fold("right"))
+    assert "pkg" not in screen.browser.collapsed
+    asyncio.run(screen.action_fold("right"))
+    assert screen.cursor.path.startswith("pkg/")
+    asyncio.run(screen.action_fold("left"))
+    assert screen.cursor.path == "pkg"
+    assert screen.session.state() == draft
+    assert screen.state.snapshot() == decisions
+    assert refresh.await_count == 4

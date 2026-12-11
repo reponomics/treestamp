@@ -5,9 +5,9 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, ClassVar
 
 from textual.binding import Binding
-from textual.containers import Vertical
+from textual.containers import Horizontal, Vertical
 from textual.screen import ModalScreen
-from textual.widgets import Input, Label, Static, TextArea
+from textual.widgets import Button, Input, Label, Static, TextArea
 
 if TYPE_CHECKING:
     from textual.app import ComposeResult
@@ -25,7 +25,8 @@ class PromptScreen(ModalScreen[str | None]):
     .prompt-panel Label { width: 1fr; text-style: bold; margin-bottom: 1; }
     #prompt-description { margin-bottom: 1; }
     .prompt-panel Input { margin-bottom: 1; }
-    #prompt-help { color: $text-muted; }
+    #prompt-actions { height: 1; }
+    #prompt-actions Button { height: 1; min-width: 8; border: none; margin-right: 2; }
     """
 
     def __init__(self, title: str, value: str = "", *, description: str = "") -> None:
@@ -40,9 +41,9 @@ class PromptScreen(ModalScreen[str | None]):
             if self.description:
                 yield Static(self.description, markup=False, id="prompt-description")
             yield Input(self.initial, select_on_focus=False, id="prompt-input")
-            yield Static(
-                "Enter: accept   Escape: cancel", id="prompt-help", markup=False
-            )
+            with Horizontal(id="prompt-actions"):
+                yield Button("Enter Apply", variant="primary", id="prompt-apply")
+                yield Button("Esc Cancel", id="prompt-cancel")
 
     def on_mount(self) -> None:
         field = self.query_one(Input)
@@ -52,6 +53,13 @@ class PromptScreen(ModalScreen[str | None]):
     def on_input_submitted(self, event: Input.Submitted) -> None:
         event.stop()
         self.dismiss(event.value)
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        event.stop()
+        if event.button.id == "prompt-apply":
+            self.dismiss(self.query_one(Input).value)
+        else:
+            self.action_cancel()
 
     def action_cancel(self) -> None:
         self.dismiss(None)
@@ -66,16 +74,37 @@ class ConfirmScreen(ModalScreen[bool]):
     ConfirmScreen { align: center middle; }
     .confirm-panel { width: 90%; max-width: 90; height: auto; padding: 1 2;
                      border: round $warning; background: $surface; }
+    #confirm-actions { height: 1; margin-top: 1; }
+    #confirm-actions Button { height: 1; min-width: 8; border: none; margin-right: 2; }
     """
 
-    def __init__(self, message: str) -> None:
+    def __init__(
+        self, message: str, *, accept_label: str = "Yes", cancel_label: str = "No"
+    ) -> None:
         super().__init__()
         self.message = message
+        self.accept_label = accept_label
+        self.cancel_label = cancel_label
 
     def compose(self) -> ComposeResult:
         with Vertical(classes="confirm-panel"):
             yield Static(self.message, markup=False, id="confirmation")
-            yield Static("y: yes   n / Enter / Escape: no", markup=False)
+            with Horizontal(id="confirm-actions"):
+                yield Button(f"Y {self.accept_label}", id="confirm-yes")
+                yield Button(
+                    f"Esc {self.cancel_label}", variant="primary", id="confirm-no"
+                )
+
+    def on_mount(self) -> None:
+        # Replacement and discard decisions start on the non-destructive action.
+        buttons = self.query("#confirm-no")
+        if buttons:
+            buttons.first().focus()
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        if event.button.id in ("confirm-yes", "confirm-no"):
+            event.stop()
+            self.dismiss(event.button.id == "confirm-yes")
 
     def action_accept(self) -> None:
         self.dismiss(True)
@@ -95,6 +124,7 @@ class PreviewScreen(ModalScreen[None]):
     .preview-panel { width: 95%; height: 95%; padding: 1;
                      border: round $accent; background: $surface; }
     #preview { height: 1fr; }
+    #preview-close { height: 1; width: auto; border: none; }
     """
 
     def __init__(self, title: str, text: str, *, soft_wrap: bool = False) -> None:
@@ -113,10 +143,7 @@ class PreviewScreen(ModalScreen[None]):
                 show_line_numbers=False,
                 id="preview",
             )
-            yield Static(
-                "Arrows/PgUp/PgDn: browse   Home/End: jump   Escape/q/Enter: close",
-                markup=False,
-            )
+            yield Button("Esc Close", id="preview-close")
 
     def on_mount(self) -> None:
         self.query_one(TextArea).focus()
@@ -128,6 +155,10 @@ class PreviewScreen(ModalScreen[None]):
         area = self.query_one(TextArea)
         lines = self.text.splitlines() or [""]
         area.move_cursor((len(lines) - 1, len(lines[-1])))
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        event.stop()
+        self.action_close()
 
     def action_close(self) -> None:
         self.dismiss(None)

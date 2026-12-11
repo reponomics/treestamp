@@ -2,6 +2,8 @@
 
 Status: accepted and implemented on the next-release branch; not yet a released compatibility promise.
 
+The manual-image-link-only terminal workflow is superseded by [ADR 0008](0008-untracked-documents-and-fixed-index-sessions.md). The artifact format and other decisions remain in effect.
+
 Review: the initial structured-node proposal was independently reviewed on 2026-11-23. This revision replaces that payload with the existing textual document format at the maintainer's suggestion, makes visual styles independent, and clarifies GitHub embedding and ephemeral sessions. A fresh independent agent review checked this revision against the model, codec, document, and editor code. It identified count-preference inference and existing text-style representation limits; both are now explicit below. Final review found no remaining architectural blockers. The subsequent decision to repair the codec, retire list style, and define web/TUI export flows is recorded in the linked export experience; that addition received fresh independent review, with findings and resolutions recorded there. Rendering and compatibility gates remain implementation work.
 
 ## Context and decision

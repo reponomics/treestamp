@@ -39,3 +39,25 @@ async def press(pilot: Pilot[bool], *keys: str) -> None:
 async def prompt(pilot: Pilot[bool], key: str) -> Input:
     await press(pilot, key)
     return pilot.app.screen.query_one("#prompt-input", Input)
+
+
+async def open_export(pilot: Pilot[bool]) -> None:
+    await press(pilot, "e")
+    assert await pilot.click("#svg-theme-next")
+    await pilot.pause()
+    assert await pilot.click("#svg-action-save")
+    await pilot.pause()
+
+
+async def select_document(pilot: Pilot[bool], path: str) -> None:
+    from textual.widgets import DirectoryTree
+
+    tree = pilot.app.screen.query_one(DirectoryTree)
+    node = tree.root
+    for part in path.split("/"):
+        node.expand()
+        await pilot.pause()
+        node = next(n for n in node.children if n.data and n.data.path.name == part)
+    tree.select_node(node)
+    tree.focus()
+    await press(pilot, "enter")

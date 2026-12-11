@@ -24,7 +24,9 @@ from treestamp.document import (
     extract_region,
     parse_document,
     prepare_content,
+    prepare_insertion,
     publish_write,
+    read_insertion_document,
     render_region,
     validate_source_tree,
 )
@@ -268,6 +270,53 @@ class EditorController:
         self.state.baseline = result
         return f"Wrote treestamped document: {result.path}"
 
+    def insertion_destination(self, path: str) -> DocumentSnapshot:
+        """Read the document the user will browse before choosing a line."""
+        return read_insertion_document(document_path(self.state.snapshot.repo, path))
+
+    def insert(self, previous: DocumentSnapshot, line: int) -> str:
+        """Publish a new Markdown region and adopt its document after success."""
+        repository = self.state.snapshot.repo
+        destination = document_path(repository, previous.path.relative_to(repository))
+        if destination != previous.path:
+            raise MarkerError(
+                "Insertion destination changed; choose the document again"
+            )
+        prepared = prepare_insertion(
+            self.document(), previous, line, repository=repository
+        )
+        result = publish_write(prepared)
+        self._snapshots[result.path] = result
+        self.state.document_path = result.path
+        self.state.document_snapshot = result
+        self.state.baseline = result
+        self.state.source_format = "markdown"
+        self.state.artifact_warnings = ()
+        return f"Inserted treestamp into {result.path.name} at line {line + 1}."
+
+    def accept_svg_save(self, saved: DocumentSnapshot) -> None:
+        """Use a published SVG as the write target, retaining the captured tree."""
+        self._snapshots[saved.path] = saved
+        self.state.document_path = saved.path
+        self.state.document_snapshot = saved
+        self.state.baseline = saved
+        self.state.source_format = "svg"
+        self.state.artifact_warnings = ()
+
+    def accept_document_insertion(
+        self, previous: DocumentSnapshot, saved: DocumentSnapshot
+    ) -> None:
+        """Record our insertion without adopting a target or accepting tree edits."""
+        if self._snapshots.get(previous.path) != previous:
+            # Browsing an externally changed source does not accept its changes.
+            return
+        self._snapshots[saved.path] = saved
+        if self.state.document_path == saved.path:
+            self.state.document_snapshot = saved
+            # Compare against the published document, not the current draft,
+            # so unwritten tree edits remain dirty.
+            self.state.baseline = saved
+
     def preview(self) -> str:
         session = self.state.session
         tree = render_tree(session.printed_tree(), session.settings)
@@ -286,12 +335,16 @@ class EditorController:
         content = prepare_content(document, document.settings.root, saved.content)
         return extract_region(content).decode("utf-8-sig", "surrogateescape")
 
-    def svg_text(self) -> str:
+    def svg_text(self, appearance: SvgAppearance | None = None) -> str:
         """Generate a standalone SVG without changing source identity or baseline."""
-        return render_svg(self.document(), self.state.svg_appearance)
+        return render_svg(self.document(), appearance or self.state.svg_appearance)
 
     def prepare_svg_export(
-        self, path: str, *, expected: DocumentSnapshot | None = None
+        self,
+        path: str,
+        *,
+        expected: DocumentSnapshot | None = None,
+        appearance: SvgAppearance | None = None,
     ) -> PreparedWrite:
         """Prepare a copy; publication deliberately does not adopt its destination."""
         repository = self.state.snapshot.repo
@@ -299,7 +352,7 @@ class EditorController:
         return prepare_svg_export(
             self.document(),
             destination,
-            appearance=self.state.svg_appearance,
+            appearance=appearance or self.state.svg_appearance,
             source=self.state.document_path,
             expected=expected,
             repository=repository,

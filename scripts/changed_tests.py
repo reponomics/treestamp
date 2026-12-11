@@ -1,9 +1,9 @@
 """Run the tests that correspond to changed files; the full suite when unsure.
 
-Used by the pre-commit hooks. Source modules select their matching test file
-and any suffixed test files. Core CLI and TUI modules select their whole test
-family; a changed test file runs itself. Shared helpers, configuration, and
-sources without matching tests select the project's full suite.
+Used by the pre-commit hooks. Source modules select matching and suffixed tests,
+including core CLI/TUI tests named for that module. Core CLI and TUI modules
+select their whole interface family; a changed test file runs itself. Shared
+helpers, configuration, and sources without matches select the full suite.
 
     python scripts/changed_tests.py {package|web} FILE...
 """
@@ -24,15 +24,23 @@ PROJECTS = {
 
 
 def counterparts(project: str, module: str, tests: Path) -> set[Path]:
-    """Include split suites, grouping the core CLI and TUI by interface."""
+    """Include domain and interface counterparts, plus split suites."""
     family = module.split("_", 1)[0]
     if project != "package" or family not in {"cli", "tui"}:
         family = module
-    matches = set(tests.glob(f"test_{family}_*.py"))
-    names = [f"test_{family}.py"]
+    families = [family]
+    if project == "package" and family not in {"cli", "tui"}:
+        families.extend((f"cli_{family}", f"tui_{family}"))
+    matches: set[Path] = set()
+    for name in families:
+        matches.update(tests.glob(f"test_{name}.py"))
+        matches.update(tests.glob(f"test_{name}_*.py"))
     if project == "package" and family == "cli":
-        names.extend(("test_paths.py", "test_output_bytes.py"))
-    matches.update(tests / name for name in names if (tests / name).is_file())
+        matches.update(
+            tests / name
+            for name in ("test_paths.py", "test_output_bytes.py")
+            if (tests / name).is_file()
+        )
     return matches
 
 

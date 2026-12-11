@@ -10,6 +10,7 @@ from treestamp.document import parse_document, publish_write
 from treestamp.editor import EditorController
 from treestamp.errors import MarkerError
 from treestamp.svg import render_svg
+from treestamp.svg_insertion import SvgInsertion
 from treestamp.svg_metadata import SvgAppearance
 
 from .conftest import Repo
@@ -150,4 +151,97 @@ def test_svg_edit_rolls_back_when_result_exceeds_artifact_limit(repo: Repo) -> N
     with pytest.raises(MarkerError, match="limit"), editor.edit():
         editor.state.session.set_annotation("readme", "large note " * 30_000)
     assert editor.state.session.state() == before
+    assert not editor.dirty
+
+
+@pytest.mark.parametrize("unsaved", [False, True])
+def test_image_insertion_into_loaded_markdown_preserves_draft_and_allows_write(
+    repo: Repo, unsaved: bool
+) -> None:
+    editor = make_editor(repo)
+    name = f"document-{uuid4().hex}.md"
+    repo.write(name, "# Project\n\n" + editor.region_text())
+    editor.adopt(editor.prepare_load(name))
+    session = editor.state.session
+    initial = editor.document()
+    if unsaved:
+        session.set_annotation("src/a", uuid4().hex)
+    draft = editor.document()
+    operation = SvgInsertion(
+        editor, publish_write(editor.prepare_svg_export("tree.svg"))
+    )
+    previous = editor.insertion_destination(name)
+    link = operation.image_link(previous).encode()
+
+    operation.insert(previous, len(previous.content.splitlines()))
+
+    inserted = repo.read_bytes(name)
+    assert inserted.count(link) == 1
+    assert parse_document(inserted) == initial
+    assert editor.state.document_path == repo.path / name
+    assert editor.state.source_format == "markdown"
+    assert editor.state.session is session
+    assert editor.state.document_snapshot is not None
+    assert editor.state.document_snapshot.content == inserted
+    assert editor.document() == draft
+    assert editor.dirty is unsaved
+
+    editor.write(name)
+
+    assert not editor.dirty
+    assert repo.read_bytes(name).count(link) == 1
+    assert parse_document(repo.read_bytes(name)) == draft
+
+
+@pytest.mark.parametrize("timing", ["before-insertion", "after-insertion"])
+def test_image_insertion_keeps_external_source_change_protection(
+    repo: Repo, timing: str
+) -> None:
+    editor = make_editor(repo)
+    name = f"document-{uuid4().hex}.md"
+    repo.write(name, editor.region_text())
+    editor.adopt(editor.prepare_load(name))
+    editor.state.session.set_annotation("src/a", uuid4().hex)
+    draft = editor.document()
+    operation = SvgInsertion(
+        editor, publish_write(editor.prepare_svg_export("tree.svg"))
+    )
+    external = f"External prose {uuid4().hex}\n".encode()
+    if timing == "before-insertion":
+        repo.write_bytes(name, external + repo.read_bytes(name))
+
+    operation.insert(editor.insertion_destination(name), 0)
+
+    if timing == "after-insertion":
+        repo.write_bytes(name, external + repo.read_bytes(name))
+    before_write = repo.read_bytes(name)
+    with pytest.raises(MarkerError, match="changed since"):
+        editor.write(name)
+    assert repo.read_bytes(name) == before_write
+    assert editor.document() == draft
+    assert editor.dirty
+
+
+def test_image_insertion_does_not_adopt_another_written_document(repo: Repo) -> None:
+    editor = make_editor(repo)
+    destinations = [f"document-{uuid4().hex}.md" for _ in range(2)]
+    for name in destinations:
+        repo.write(name, editor.region_text())
+        editor.write(name)
+    current_path = editor.state.document_path
+    baseline = editor.state.baseline
+    editor.state.session.set_annotation("src/a", uuid4().hex)
+    draft = editor.document()
+    operation = SvgInsertion(
+        editor, publish_write(editor.prepare_svg_export("tree.svg"))
+    )
+
+    operation.insert(editor.insertion_destination(destinations[0]), 0)
+
+    assert editor.state.document_path == current_path
+    assert editor.state.baseline is baseline
+    assert editor.document() == draft
+    assert editor.dirty
+    editor.write(destinations[0])
+    assert parse_document(repo.read_bytes(destinations[0])) == draft
     assert not editor.dirty

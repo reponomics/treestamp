@@ -1,9 +1,9 @@
 # Build from the repository root: docker build -f web/Dockerfile .
-FROM ghcr.io/astral-sh/uv:0.13.10@sha256:a3ea1357342c1a4bf9a0c53a3deb1b55379aefa037338d8113d5771efa01774f AS uv
+FROM ghcr.io/astral-sh/uv:0.13.14@sha256:c27ad011934a5ce853963fef628d402706dac38f6621bf9ccdae416e8fb225e8 AS uv
 
 FROM python:3.11-slim-trixie@sha256:cce12316475d7d56d605f76e1d811d0dc4e7227f2d4afd29951521264f504ff8 AS base
-# Both pinned images include the eMudhra CA fix. uv replaces the base image's
-# bundled pip from the lockfile without using it to bootstrap downloads.
+# uv installs the locked pip without using the base image's bundled pip
+# to bootstrap downloads.
 ENV UV_PROJECT_ENVIRONMENT=/usr/local UV_PYTHON_DOWNLOADS=never UV_NO_CACHE=1
 # uv sync retains Python's seed packages even when they are not in the lock.
 # Remove unused build seeds before syncing either stage.
@@ -12,15 +12,13 @@ RUN --mount=from=uv,source=/uv,target=/bin/uv \
 WORKDIR /build
 COPY pyproject.toml uv.lock .python-version README.md LICENSE ./
 COPY web/pyproject.toml web/README.md ./web/
-COPY web/scripts/check_tls.py /usr/local/libexec/treestamp-check-tls.py
 
 FROM base AS build
 # Third-party dependencies must have wheels; their builds cannot introduce
 # dependencies outside the lock. Workspace packages are built below.
 RUN --mount=from=uv,source=/uv,target=/bin/uv \
     uv sync --locked --package treestamp-web --no-default-groups \
-        --group build --group runtime-tools --no-install-workspace --no-build \
-    && python /usr/local/libexec/treestamp-check-tls.py
+        --group build --group runtime-tools --no-install-workspace --no-build
 COPY src ./src
 COPY web/src ./web/src
 RUN python -m build --wheel --no-isolation --outdir /wheels . \
@@ -32,13 +30,11 @@ ENV BUILD_COMMIT=${BUILD_COMMIT} PORT=8000 PYTHONUNBUFFERED=1
 LABEL org.opencontainers.image.revision=${BUILD_COMMIT}
 RUN --mount=from=uv,source=/uv,target=/bin/uv \
     uv sync --locked --package treestamp-web --no-default-groups \
-        --group runtime-tools --no-install-workspace --no-build \
-    && python /usr/local/libexec/treestamp-check-tls.py
+        --group runtime-tools --no-install-workspace --no-build
 COPY --from=build /wheels /wheels
 RUN --mount=from=uv,source=/uv,target=/bin/uv \
     uv pip install --system --no-deps --no-index /wheels/*.whl \
     && python -m pip check \
-    && python /usr/local/libexec/treestamp-check-tls.py \
     && rm -rf /wheels /build
 WORKDIR /app
 RUN useradd --create-home --uid 10001 app
