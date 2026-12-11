@@ -5,7 +5,6 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 import pytest
-from textual.widgets import Static
 
 from treestamp.document import write_document
 from treestamp.editor import EditorController
@@ -17,6 +16,7 @@ from treestamp.tui_reconcile import (
 )
 
 from .conftest import Repo
+from .tui_support import press as press
 
 if TYPE_CHECKING:
     from textual.pilot import Pilot
@@ -46,25 +46,14 @@ def stale_fixture(repo: Repo) -> EditorController:
     return load_stale(repo)
 
 
-def text_of(widget: Static) -> str:
-    rendered = widget.render()
-    plain = getattr(rendered, "plain", None)
-    return plain if isinstance(plain, str) else str(rendered)
-
-
-async def press(pilot: Pilot[bool], *keys: str) -> None:
-    await pilot.press(*keys)
-    await pilot.pause()
-
-
-async def opened(pilot: Pilot[bool], *, skip_group: bool = True) -> ReconcileScreen:
+async def opened(pilot: Pilot[bool]) -> ReconcileScreen:
     assert isinstance(pilot.app.screen, PlacementChoiceScreen)
     await press(pilot, "enter")
     screen = pilot.app.screen
     assert isinstance(screen, ReconcileScreen)
     current = screen.state.current
     assert current is not None
-    if skip_group and current.is_dir and not current.annotation:
+    if current.is_dir and not current.annotation:
         await press(pilot, "s")
     return screen
 

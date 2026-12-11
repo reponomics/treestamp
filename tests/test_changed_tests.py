@@ -97,6 +97,30 @@ def test_split_suite_without_original_file_is_selected(
     assert changed_tests.select(project, [str(source / "unknown.py")]) is None
 
 
+@pytest.mark.parametrize("project", ["package", "web"])
+def test_domain_changes_select_named_interface_contracts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, project: str
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    source, tests, _ = changed_tests.PROJECTS[project]
+    tests.mkdir(parents=True)
+    module = "svg_insertion"
+    domain = tests / f"test_{module}.py"
+    interfaces = [
+        tests / f"test_{interface}_{module}{suffix}.py"
+        for interface in ("cli", "tui")
+        for suffix in ("", "_recovery")
+    ]
+    unrelated = tests / f"test_tui_{module}unrelated.py"
+    for path in (domain, *interfaces, unrelated):
+        path.touch()
+    expected = [domain, *interfaces] if project == "package" else [domain]
+
+    assert changed_tests.select(project, [str(source / f"{module}.py")]) == sorted(
+        expected
+    )
+
+
 @pytest.mark.parametrize("child", [False, True])
 @pytest.mark.parametrize("explicit", [False, True])
 def test_hook_enforces_encoding_in_tests_and_subprocesses(

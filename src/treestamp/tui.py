@@ -9,19 +9,27 @@ from dataclasses import replace
 from functools import partial
 from typing import TYPE_CHECKING, ClassVar
 
-from textual.app import App
+from textual.app import App, SystemCommand
 from textual.binding import Binding
-from textual.widgets import Label, ListItem, ListView, Static
+from textual.containers import Horizontal
+from textual.widgets import Header, Label, ListItem, ListView, Static
 
 from treestamp.document import ATTRIBUTION_URL
 from treestamp.errors import MarkerError, TreestampError
+from treestamp.git_status import (
+    STRUCTURAL_CHANGES_NOTICE,
+    UNTRACKED_DOCUMENT_NOTICE,
+    repository_status,
+)
 from treestamp.model import TEXT_STYLES
+from treestamp.tui_chrome import EDITOR_COMMANDS, HELP, EditorFooter
 from treestamp.tui_dialogs import (
     ConfirmScreen,
     PreviewScreen,
     PromptScreen,
 )
 from treestamp.tui_export import SvgExportScreen
+from treestamp.tui_insert import InsertDocumentScreen
 from treestamp.tui_reconcile import PlacementChoiceScreen, ReconcileScreen
 from treestamp.tui_rows import Cursor as Cursor
 from treestamp.tui_rows import row_label as _row_label
@@ -29,60 +37,17 @@ from treestamp.tui_rows import safe_text as _safe_text
 from treestamp.tui_rows import tree_prefixes
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Iterable
 
     from textual.app import ComposeResult
     from textual.binding import BindingType
+    from textual.screen import Screen
+    from textual.timer import Timer
 
     from treestamp.editor import EditorController
     from treestamp.session import TreeSession
 
 
-_HELP = (
-    "Edit your tree, then copy or print the complete treestamp.",
-    "Stage tree changes before opening with treestamp new or treestamp load.",
-    "The captured tree stays fixed for this editing session.",
-    "",
-    "NAVIGATE",
-    "Up / Down       Select an entry",
-    "Right           Expand a directory or move to its first child",
-    "Left            Collapse a directory or move to its parent",
-    "Space           Toggle directory expansion",
-    "Home / End      Select the first / last row",
-    "Page Up / Down  Move the selection up / down by a page",
-    "",
-    "EDIT",
-    "h               Hide or unhide the selected entry",
-    "a               Edit the selected entry's note",
-    "S               Unhide all entries",
-    "",
-    "VIEW AND APPEARANCE",
-    "H               Show or conceal hidden entries in the editor",
-    "                This does not change which entries are printed.",
-    "c               Show or hide counts on collapsed directories",
-    "s               Switch between Unicode and ASCII styles",
-    "t               Include or remove the Maintained with treestamp trailer",
-    "",
-    "OUTPUT",
-    "v               Preview the printed tree",
-    "y               Copy the complete Markdown treestamp",
-    "e               Export SVG to a file or clipboard",
-    "p               Print the complete treestamp and exit",
-    "",
-    "?               Show this help",
-    "q / Esc         Quit; confirm if there are unwritten changes",
-    "",
-    "ON DOCUMENT LOAD",
-    "If saved paths are gone, choose where their notes belong in the new tree.",
-    "One source stays at the top; navigate only the destination tree.",
-    "Enter transfers; s skips; u undoes the last transfer decision.",
-    "Directories carry matching notes recursively by relative path.",
-    "Browsing folders leaves the draft unchanged. Transfer reveals the target.",
-    "Transfer ends before editing. Skipped notes are left out.",
-    "",
-    "Collapsing a folder preserves its curation during this session.",
-    "Reopening restores only printed rows and recorded hiding.",
-)
 STYLES = TEXT_STYLES
 STYLE_LABELS = {"unicode": "Unicode", "ascii": "ASCII"}
 
@@ -111,44 +76,53 @@ def _toggle_attribution(session: TreeSession) -> str:
 
 
 class TreestampApp(App[bool]):
-    """Edit a TreeSession; Textual widgets never discover or modify project files."""
+    """Edit a TreeSession; File operations are delegated to the controller."""
 
     TITLE = "treestamp"
-    ENABLE_COMMAND_PALETTE = False
     BINDINGS: ClassVar[list[BindingType]] = [
-        Binding("left", "left", "Close / parent"),
-        Binding("right", "right", "Open / child"),
-        Binding("space", "toggle_fold", "Expand/collapse"),
-        Binding("home", "first", "First"),
-        Binding("end", "last", "Last"),
-        Binding("pageup", "page(-1)", "Page up"),
-        Binding("pagedown", "page(1)", "Page down"),
-        Binding("h", "hide", "Hide/unhide"),
-        Binding("H", "reveal", "Reveal hidden"),
-        Binding("S", "show_all", "Unhide all"),
+        Binding("left", "left", "Close / parent", show=False),
+        Binding("right", "right", "Open / child", show=False),
+        Binding("space", "toggle_fold", "Expand/collapse", show=False),
+        Binding("home", "first", "First", show=False),
+        Binding("end", "last", "Last", show=False),
+        Binding("pageup", "page(-1)", "Page up", show=False),
+        Binding("pagedown", "page(1)", "Page down", show=False),
+        Binding("h", "hide", "Hide", tooltip="Hide or unhide the selected entry"),
+        Binding("H", "reveal", "Reveal", tooltip="Show or conceal hidden rows"),
+        Binding("S", "show_all", "Show all", tooltip="Unhide every entry"),
         Binding("a", "annotate", "Note"),
-        Binding("c", "counts", "Show counts"),
-        Binding("s", "style", "Tree style"),
-        Binding("t", "attribution", "Attribution trailer"),
-        Binding("v", "preview", "Preview tree"),
-        Binding("y", "copy", "Copy Markdown"),
-        Binding("e", "svg_export", "Export SVG"),
-        Binding("w", "document_write", "Write to document"),
+        Binding("c", "counts", "Counts"),
+        Binding("s", "style", "Style"),
+        Binding("t", "attribution", "Footer", tooltip="Toggle the attribution trailer"),
+        Binding("v", "preview", "Preview"),
+        Binding("y", "copy", "Copy MD", tooltip="Copy the complete Markdown treestamp"),
+        Binding("e", "svg_export", "SVG", tooltip="Save or copy SVG"),
+        Binding("w", "document_write", "Insert"),
+        Binding("p", "print", "Print & exit", tooltip="Print the treestamp and exit"),
+        Binding("question_mark", "help", "Help", key_display="?"),
         Binding("q,escape", "quit", "Quit"),
-        Binding("p", "print", "Print and exit"),
-        Binding("question_mark", "help", "Help"),
     ]
     CSS = """
     Screen { layout: vertical; }
-    #title { height: 1; text-style: bold; color: $accent; }
-    #tree { height: 1fr; background: $background; }
+    Header, Header.-tall { height: 1; background: $surface; }
+    HeaderIcon { width: 3; color: $accent; }
+    HeaderTitle { content-align: left middle; }
+    HeaderClockSpace { display: none; }
+    #document-context { height: 1; padding: 0 1; background: $surface;
+                        color: $text-muted; }
+    #document { width: 1fr; text-wrap: nowrap; text-overflow: ellipsis; }
+    #save-state { width: auto; padding-left: 2; }
+    #save-state.modified { color: $accent; }
+    #tree { height: 1fr; background: $background; padding: 0 1; }
     #tree ListItem { height: 1; padding: 0; }
     #tree Label { height: 1; text-wrap: nowrap; }
     #tree .hidden-entry Label { text-style: dim; }
-    #attribution { height: auto; margin-top: 1; }
-    #status, #summary, .controls { height: auto; }
+    #attribution { height: auto; margin-top: 1; padding: 0 1; }
+    #status, #summary { height: auto; padding: 0 1; }
     #status { color: $text-muted; border-top: solid $primary-muted; }
-    #summary, .controls { background: $surface; }
+    #summary { color: $text-muted; }
+    #status.error { color: $warning; }
+    Footer { background: $surface; }
     """
 
     def __init__(self, editor: EditorController) -> None:
@@ -164,33 +138,23 @@ class TreestampApp(App[bool]):
         self.attribution_widget.display = False
         self.status_widget = Static("", markup=False, id="status")
         self.summary_widget = Static("", id="summary")
-        self.document_controls = Static(
-            "Document: w Write to document", markup=False, classes="controls"
-        )
-        self.document_controls.display = self.editor.state.document_path is not None
+        self.document_controls = Static("", markup=False, id="document")
+        self.save_state = Static("", markup=False, id="save-state")
         self._rebuilding = False
+        self._notified_untracked: set[str] = set()
+        self._status_is_error = False
+        self._status_timer: Timer | None = None
 
     def compose(self) -> ComposeResult:
-        yield Static(
-            _safe_text(f"treestamp · Root: {self.session.settings.root}"),
-            markup=False,
-            id="title",
-        )
+        yield Header(id="title", icon="≡")
+        with Horizontal(id="document-context"):
+            yield self.document_controls
+            yield self.save_state
         yield self.tree_view
         yield self.attribution_widget
         yield self.status_widget
-        yield Static(
-            "[bold]Tree[/]     ↑↓ Select  ←→ Expand/collapse  Space Toggle  "
-            "h Hide/unhide  a Note",
-            classes="controls",
-        )
         yield self.summary_widget
-        yield self.document_controls
-        yield Static(
-            "[bold]Output[/]   v Preview  y Copy Markdown  e Export SVG  "
-            "p Print & exit    ? Help  q Quit",
-            classes="controls",
-        )
+        yield EditorFooter(compact=True, show_command_palette=False)
 
     async def on_mount(self) -> None:
         status = self.editor.state.status
@@ -199,11 +163,58 @@ class TreestampApp(App[bool]):
                 "No staged files beneath this root. "
                 "Stage files with git add and reopen."
             )
+        elif (
+            self.editor.state.source_format == "markdown"
+            and not self.editor.state.artifact_warnings
+        ):
+            self.notify(_safe_text(status), timeout=4)
+            status = ""
         await self.refresh_tree(status)
+        if self.editor.state.artifact_warnings:
+            self._set_status(status, error=True)
+        self._notify_repository_state(include_tree=True)
         self._offer_placement()
 
-    def _set_status(self, text: str) -> None:
+    def _notify_repository_state(self, *, include_tree: bool = False) -> None:
+        repository = self.editor.state.snapshot.repo
+        try:
+            status = repository_status(repository)
+        except (TreestampError, OSError) as exc:
+            self.notify(_safe_text(f"Cannot inspect Git status: {exc}"), timeout=8)
+            return
+        if include_tree and status.has_unstaged_structure(self.session.settings.root):
+            self.notify(STRUCTURAL_CHANGES_NOTICE, title="Staged tree", timeout=10)
+        path = self.editor.state.document_path
+        if path is None or not path.is_relative_to(self.editor.state.snapshot.root):
+            return
+        relative = path.relative_to(repository).as_posix()
+        captured = self.editor.state.session.entry(
+            path.relative_to(self.editor.state.snapshot.root).as_posix()
+        )
+        if relative in status.tracked or captured is not None:
+            self._notified_untracked.discard(relative)
+        elif relative not in self._notified_untracked:
+            self.notify(
+                UNTRACKED_DOCUMENT_NOTICE, title=_safe_text(relative), timeout=10
+            )
+            self._notified_untracked.add(relative)
+
+    def _set_status(
+        self, text: str, *, error: bool = False, transient: bool = True
+    ) -> None:
+        if self._status_timer is not None:
+            self._status_timer.stop()
+            self._status_timer = None
+        self._status_is_error = error
         self.status_widget.update(_safe_text(text))
+        self.status_widget.display = bool(text)
+        self.status_widget.set_class(error, "error")
+        if text and transient and not error:
+            self._status_timer = self.set_timer(6, lambda: self._set_status(""))
+
+    def _set_selection_status(self) -> None:
+        if not self._status_is_error:
+            self._set_status("Selected: " + (self.cursor.path or "."), transient=False)
 
     def _sync_cursor(self) -> None:
         self.cursor.selected = self.tree_view.index or 0
@@ -215,7 +226,7 @@ class TreestampApp(App[bool]):
         previous = self.cursor.selected
         self._sync_cursor()
         if self.cursor.selected != previous:
-            self._set_status("Selected: " + (self.cursor.path or "."))
+            self._set_selection_status()
 
     def _tree_items(self) -> list[ListItem]:
         rows = self.session.visible_rows()
@@ -229,7 +240,7 @@ class TreestampApp(App[bool]):
             for (node, _), prefix in zip(rows, tree_prefixes(rows), strict=True)
         ]
 
-    async def refresh_tree(self, status: str = "") -> None:
+    async def refresh_tree(self, status: str | None = None) -> None:
         self._rebuilding = True
         self.cursor.move(0)
         selected = self.cursor.selected
@@ -241,26 +252,59 @@ class TreestampApp(App[bool]):
             self._rebuilding = False
         files, dirs = self.session.hidden_stats()
         self.attribution_widget.display = self.session.settings.attribution
-        self.document_controls.display = self.editor.state.document_path is not None
+        self._refresh_header()
+        self.summary_widget.update(
+            f"Counts: {'on' if self.session.show_counts else 'off'} · "
+            f"{STYLE_LABELS[self.session.settings.style]} · "
+            f"Footer: {'on' if self.session.settings.attribution else 'off'} · "
+            f"Hidden: {files + dirs}"
+        )
+        if status is None:
+            self._set_selection_status()
+        else:
+            self._set_status(
+                status,
+                transient=bool(self.session.root.children),
+            )
+        self.tree_view.focus()
+
+    def _refresh_header(self) -> None:
+        self.sub_title = _safe_text(
+            f"{self.editor.state.snapshot.repo.name} · "
+            f"Root: {self.session.settings.root}"
+        )
+        dirty = self.editor.dirty
         if self.editor.state.document_path is not None:
             relative = self.editor.state.document_path.relative_to(
                 self.editor.state.snapshot.repo
             )
             container = self.editor.state.source_format.upper()
-            self.document_controls.update(
-                f"Document ({container}): {_safe_text(str(relative))} "
-                "| w Write to document"
+            self.document_controls.update(f"{container} · {_safe_text(str(relative))}")
+            state = "Unsaved changes" if dirty else "Saved"
+        else:
+            self.document_controls.update("New treestamp")
+            state = "Modified draft" if dirty else "New draft"
+        self.save_state.update(state)
+        self.save_state.set_class(dirty, "modified")
+        # Update the existing binding, preserving one footer action for this key.
+        self._bindings.key_to_bindings["w"] = [
+            replace(
+                binding,
+                description="Save" if self.editor.state.document_path else "Insert",
             )
-        self.summary_widget.update(
-            "[bold]View[/]     "
-            f"c Counts: {'on' if self.session.show_counts else 'off'}  "
-            f"s Style: {STYLE_LABELS[self.session.settings.style]}  "
-            f"t Attribution: {'on' if self.session.settings.attribution else 'off'}  "
-            f"H Hidden: {'shown' if self.session.show_hidden else 'concealed'} "
-            f"({files + dirs})  S Unhide all"
-        )
-        self._set_status(status or "Selected: " + (self.cursor.path or "."))
-        self.tree_view.focus()
+            for binding in self._bindings.key_to_bindings["w"]
+        ]
+        self.refresh_bindings()
+        self.query_one(EditorFooter).refresh(recompose=True)
+
+    def get_system_commands(self, screen: Screen[object]) -> Iterable[SystemCommand]:
+        if screen is not self.screen_stack[0]:
+            return
+        for action, title, description in EDITOR_COMMANDS:
+            if self.check_action(action, ()):
+                yield SystemCommand(
+                    title, description, partial(self.run_action, action)
+                )
 
     async def _browse(self, operation: Callable[[], None]) -> None:
         self._sync_cursor()
@@ -270,7 +314,7 @@ class TreestampApp(App[bool]):
             return
         if self.session.collapsed == before:
             self.tree_view.index = self.cursor.selected
-            self._set_status("Selected: " + (self.cursor.path or "."))
+            self._set_selection_status()
             return
         await self.refresh_tree()
 
@@ -282,7 +326,7 @@ class TreestampApp(App[bool]):
         except (TreestampError, OSError, ValueError) as exc:
             self.cursor.selected = selected
             message = f"Edit rejected; draft retained: {exc}"
-            self._set_status(message)
+            self._set_status(message, error=True)
             return False, message
         return True, message or ""
 
@@ -304,7 +348,7 @@ class TreestampApp(App[bool]):
         self._sync_cursor()
         self.cursor.move(delta)
         self.tree_view.index = self.cursor.selected
-        self._set_status("Selected: " + (self.cursor.path or "."))
+        self._set_selection_status()
 
     def action_first(self) -> None:
         self._move(-len(self.session.visible_rows()))
@@ -366,7 +410,7 @@ class TreestampApp(App[bool]):
         try:
             text = self.editor.preview()
         except (TreestampError, OSError) as exc:
-            self._set_status(f"Cannot preview tree: {exc}")
+            self._set_status(f"Cannot preview tree: {exc}", error=True)
             return
         self.push_screen(PreviewScreen("Printed tree preview | no file written", text))
 
@@ -375,12 +419,12 @@ class TreestampApp(App[bool]):
         try:
             text = self.editor.region_text()
         except (TreestampError, OSError) as exc:
-            self._set_status(f"Cannot copy treestamp: {exc}")
+            self._set_status(f"Cannot copy treestamp: {exc}", error=True)
             return
         try:
             self._set_status(self._copy_text(text, "the treestamp"))
         except (TreestampError, OSError, ValueError) as exc:
-            self._set_status(str(exc))
+            self._set_status(str(exc), error=True)
 
     def _copy_text(self, text: str, label: str) -> str:
         """Report native delivery separately from an unacknowledged OSC 52 request."""
@@ -406,22 +450,35 @@ class TreestampApp(App[bool]):
 
     def action_svg_export(self) -> None:
         self.push_screen(
-            SvgExportScreen(self.editor, self._copy_text), self._after_export
+            SvgExportScreen(
+                self.editor, self._copy_text, on_saved=self._notify_repository_state
+            ),
+            self._after_export,
         )
 
-    def _after_export(self, message: str | None) -> None:
-        self._set_status(message or "SVG export cancelled; draft retained.")
+    async def _after_export(self, message: str | None) -> None:
+        selected = self.cursor.path
+        self.session = self.editor.state.session
+        self.cursor.session = self.session
+        self.cursor.repair(selected)
+        await self.refresh_tree(message or "SVG export cancelled; draft retained.")
+        self._notify_repository_state()
 
     def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
-        if action == "document_write":
-            return self.editor.state.document_path is not None
+        if action == "command_palette":
+            return len(self.screen_stack) == 1
         return True
 
     def action_help(self) -> None:
-        lines = list(_HELP)
+        lines = list(HELP)
         if self.editor.state.document_path is not None:
             index = lines.index("OUTPUT") + 1
             lines.insert(index, "w               Write back to the loaded document")
+        else:
+            index = lines.index("OUTPUT") + 1
+            lines.insert(
+                index, "w               Insert into a document at a selected line"
+            )
         self.push_screen(
             PreviewScreen("Keyboard shortcuts", "\n".join(lines), soft_wrap=True)
         )
@@ -449,19 +506,30 @@ class TreestampApp(App[bool]):
     async def action_document_write(self) -> None:
         path = self.editor.state.document_path
         if path is None:
+            self.push_screen(InsertDocumentScreen(self.editor), self._after_insert)
             return
         try:
             destination = str(path.relative_to(self.editor.state.snapshot.repo))
             message = self.editor.write(destination)
         except (TreestampError, OSError, ValueError) as exc:
-            self._set_status(f"Write failed: {exc}")
+            self._set_status(f"Write failed: {exc}", error=True)
             return
         await self.refresh_tree(message)
+        self._notify_repository_state()
+
+    async def _after_insert(self, message: str | None) -> None:
+        await self.refresh_tree(message or "Insertion cancelled; draft retained.")
+        self._notify_repository_state()
 
     async def action_quit(self) -> None:
         if self.editor.dirty:
             self.push_screen(
-                ConfirmScreen("Discard unwritten changes and quit?"), self._confirm_quit
+                ConfirmScreen(
+                    "Discard unwritten changes and quit?",
+                    accept_label="Discard",
+                    cancel_label="Keep editing",
+                ),
+                self._confirm_quit,
             )
         else:
             self.exit(False)
@@ -476,7 +544,7 @@ class TreestampApp(App[bool]):
         try:
             self.editor.region_text()
         except (TreestampError, OSError) as exc:
-            self._set_status(f"Cannot print tree: {exc}")
+            self._set_status(f"Cannot print tree: {exc}", error=True)
             return
         self.exit(True)
 

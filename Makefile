@@ -6,6 +6,7 @@ UV_VERSION := $(shell $(PYTHON) scripts/check_toolchain.py --print-version)
 NODE ?= node
 VHS ?= vhs
 DEMO_DIR ?= output/reconcile-demo
+SVG_DEMO_DIR ?= output/svg-export-demo
 DOCKER ?= docker
 DIST_DIR ?= dist
 FLY ?= flyctl
@@ -39,7 +40,7 @@ COV_ARGS ?=
 # Fail on locale-dependent text I/O, including in Python subprocesses.
 test cov web-test web-cov web-browser-test toolchain-check test-properties test-properties-extended: export PYTHONWARNDEFAULTENCODING = 1
 test cov web-test web-cov web-browser-test toolchain-check test-properties test-properties-extended: export PYTHONWARNINGS := $(PYTHONWARNINGS),error::EncodingWarning
-.PHONY: tls-check fly-production-deploy fly-preview-deploy workflow-check lock-check lock-update web-browser-install uv-check toolchain-check
+.PHONY: fly-production-deploy fly-preview-deploy workflow-check lock-check lock-update web-browser-install uv-check toolchain-check
 export UV_PROJECT_ENVIRONMENT := $(abspath $(VENV))
 help: ## Show available targets
 	@awk '/^[a-zA-Z_-]+(\\:[a-zA-Z_-]+)?:.*## / {name = $$0; sub(/: .*/, "", name); gsub(/\\:/, ":", name); description = $$0; sub(/.*## /, "", description); printf "%-22s %s\n", name, description}' $(MAKEFILE_LIST)
@@ -134,12 +135,15 @@ hook-check: ## Exercise installed repository hooks at HEAD
 	$(PY) scripts/hook_check.py
 pre-commit-check: ## Run the repository development hooks
 	$(VENV)/bin/pre-commit run --all-files
-.PHONY: reconcile-demo reconcile-video
+.PHONY: reconcile-demo reconcile-video svg-video
 reconcile-demo: ## Try annotation placement in a disposable example repository
 	PYTHONPATH=src $(PY) scripts/reconcile_demo.py
 
 reconcile-video: ## Record and verify a TUI note-placement demo (requires VHS)
 	PYTHONPATH=src $(PY) scripts/demos/record_reconcile.py --vhs "$(VHS)" --output "$(DEMO_DIR)"
+
+svg-video: ## Record and verify the guided SVG-to-README flow (requires VHS)
+	PYTHONPATH=src $(PY) scripts/demos/record_svg.py --vhs "$(VHS)" --output "$(SVG_DEMO_DIR)"
 
 tui: ## Open the editor
 	$(CLI)
@@ -172,8 +176,6 @@ web-fake: ## Serve this checkout as a fake GitHub API on FAKE_PORT (FAKE_FLAGS a
 	$(PY) web/scripts/fake_github.py --repo . --port $(FAKE_PORT) $(FAKE_FLAGS)
 web-serve: ## Run the web editor locally against GITHUB_API_URL
 	GITHUB_API_URL=$(GITHUB_API_URL) GITHUB_RATE_RESERVE=0 $(VENV)/bin/uvicorn --factory treestamp_web.app:create_app --host 127.0.0.1 --port 8000 --reload
-tls-check: ## Check Python TLS package versions and certificate trust stores
-	$(PY) web/scripts/check_tls.py
 web-image: toolchain-check ## Build the web editor container image
 	$(DOCKER) build -f web/Dockerfile --build-arg BUILD_COMMIT="$(BUILD_COMMIT)" -t treestamp-web:local .
 fly-secrets: ## Set the GitHub App secrets on Fly (GITHUB_APP_CLIENT_ID, GITHUB_APP_INSTALLATION_ID, GITHUB_APP_PRIVATE_KEY_FILE)
