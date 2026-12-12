@@ -12,7 +12,14 @@ from treestamp import sources
 from treestamp.document import Document, prepare_write, render_region
 from treestamp.errors import MarkerError
 from treestamp.gitio import capture_snapshot
-from treestamp.model import KIND_DIR, KIND_FILE, KIND_GITLINK, KIND_SYMLINK, Settings
+from treestamp.model import (
+    KIND_DIR,
+    KIND_FILE,
+    KIND_GITLINK,
+    KIND_SYMLINK,
+    TEXT_STYLES,
+    Settings,
+)
 from treestamp.session import TreeSession
 from treestamp.sources import TreeRecord, entries_from_records, tree_from_records
 
@@ -167,7 +174,7 @@ def test_records_match_local_snapshot_including_scoped_roots(repo: Repo) -> None
     )
 
 
-@pytest.mark.parametrize("style", ["unicode", "ascii"])
+@pytest.mark.parametrize("style", TEXT_STYLES)
 def test_region_from_records_is_byte_identical_to_local_write(
     repo: Repo, style: str
 ) -> None:

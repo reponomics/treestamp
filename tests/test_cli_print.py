@@ -12,7 +12,7 @@ from tests.cli_fixtures import stamp
 from tests.conftest import Repo, run_cli
 from treestamp.document import Document, load_document, parse_document, write_document
 from treestamp.gitio import capture_snapshot
-from treestamp.model import Settings, initial_tree
+from treestamp.model import TEXT_STYLES, Settings, initial_tree
 
 
 def test_unicode_subtree_root_is_repository_relative(repo: Repo) -> None:
@@ -81,7 +81,7 @@ def test_print_load_extracts_without_updating_and_preserves_style(repo: Repo) ->
     assert document is not None
     repo.write("new.txt")
     repo.add("new.txt")
-    for style in ("unicode", "ascii"):
+    for style in TEXT_STYLES:
         write_document(replace(document, settings=Settings(style=style)), path)
         before = path.read_bytes()
         code, output, error = run_cli(

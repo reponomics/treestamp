@@ -7,7 +7,7 @@ import pytest
 from treestamp.codec import parse_tree, render_tree, special_paths
 from treestamp.document import Document, parse_document, render_region
 from treestamp.errors import MarkerError
-from treestamp.model import Node, Settings
+from treestamp.model import TEXT_STYLES, Node, Settings
 
 RESERVED_NAMES = (
     "odd -> name",
@@ -17,7 +17,7 @@ RESERVED_NAMES = (
 )
 
 
-@pytest.mark.parametrize("style", ["unicode", "ascii"])
+@pytest.mark.parametrize("style", TEXT_STYLES)
 @pytest.mark.parametrize("root", [".", "source -> root"])
 @pytest.mark.parametrize("name", RESERVED_NAMES)
 @pytest.mark.parametrize("kind", ["file", "dir", "symlink", "gitlink"])
@@ -43,7 +43,7 @@ def test_registered_names_preserve_document_facts(
     assert special_paths(document.tree, root) == {1: expected_path}
 
 
-@pytest.mark.parametrize("style", ["unicode", "ascii"])
+@pytest.mark.parametrize("style", TEXT_STYLES)
 @pytest.mark.parametrize("name", RESERVED_NAMES)
 def test_reserved_directory_names_scope_children_and_follow_row_changes(
     style: str, name: str
@@ -70,7 +70,7 @@ def test_reserved_directory_names_scope_children_and_follow_row_changes(
         assert parse_document(render_region(document).encode()) == document
 
 
-@pytest.mark.parametrize("style", ["unicode", "ascii"])
+@pytest.mark.parametrize("style", TEXT_STYLES)
 @pytest.mark.parametrize(
     ("literal", "real"),
     [

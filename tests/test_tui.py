@@ -7,7 +7,7 @@ import asyncio
 import pytest
 
 from treestamp.editor import EditorController
-from treestamp.model import Entry, build_tree
+from treestamp.model import TEXT_STYLES, Entry, build_tree
 from treestamp.tui import Cursor, TreestampApp
 
 from .tui_support import editor_fixture as editor_fixture
@@ -210,10 +210,10 @@ def test_editor_controls_apply_to_real_draft_and_refresh(
     counts = app.session.show_counts
     asyncio.run(app.action_counts())
     assert app.session.show_counts is not counts
-    style = app.session.settings.style
-    asyncio.run(app.action_style())
-    assert app.session.settings.style != style
+    for expected in (*TEXT_STYLES[1:], TEXT_STYLES[0]):
+        asyncio.run(app.action_style())
+        assert app.session.settings.style == expected
     attribution = app.session.settings.attribution
     asyncio.run(app.action_attribution())
     assert app.session.settings.attribution is not attribution
-    assert refresh.await_count == 6
+    assert refresh.await_count == 5 + len(TEXT_STYLES)

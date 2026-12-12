@@ -211,6 +211,18 @@ test("annotation alignment defaults off for old drafts and survives form and sta
   assert.equal(settingsFromValues(restored, { ...valuesFromSettings(restored), align_annotations: false }).align_annotations, false);
 });
 
+test("ASCII plus style survives form changes, captured state, and preview validation", async () => {
+  const { EXAMPLES } = await import("../../src/treestamp_web/static/example.js");
+  const data = structuredClone(Object.values(EXAMPLES)[0]);
+  const original = data.state.curation.settings;
+  const settings = settingsFromValues(original, { ...valuesFromSettings(original), style: "ascii-plus" });
+  data.state.curation.settings = settings;
+  const restored = decodeState(encodeState(data.state));
+  assert.equal(valuesFromSettings(restored.curation.settings).style, "ascii-plus");
+  assert.ok(isDisplayableSession(restored));
+  assert.ok(preparePreview(data, "https://example.org").address.includes("#s="));
+});
+
 test("operation bodies retain the captured source and baseline while editing curation", () => {
   const state = { version: 1, source: { commit: "c".repeat(40) }, baseline: "saved", generation: "id", revision: 3, curation: { settings: {}, expanded: ["a"], hidden: [], annotations: [] } };
   const editor = { owner: "o", repo: "r", ref: "c".repeat(40), root: "src", document: "docs/README.md", state };

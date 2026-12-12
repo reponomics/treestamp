@@ -9,6 +9,7 @@ import pytest
 from tests.cli_fixtures import stamp
 from tests.conftest import Repo, run_cli
 from treestamp.document import load_document, parse_document, write_document
+from treestamp.model import TEXT_STYLES
 
 
 def test_check_update_idempotence_and_unbounded_additions(repo: Repo) -> None:
@@ -27,15 +28,17 @@ def test_check_update_idempotence_and_unbounded_additions(repo: Repo) -> None:
     assert run_cli("update")[0] == 0 and path.read_bytes() == updated
 
 
+@pytest.mark.parametrize("style", TEXT_STYLES)
 def test_update_retains_annotation_alignment_and_recomputes_the_column(
     repo: Repo,
+    style: str,
 ) -> None:
     path = stamp(repo)
     original, _ = load_document(path)
     document = replace(
         original,
         tree=replace(original.tree, annotation="root note"),
-        settings=replace(original.settings, align_annotations=True),
+        settings=replace(original.settings, align_annotations=True, style=style),
     )
     write_document(document, path)
     assert run_cli("check")[0] == 0
@@ -45,6 +48,7 @@ def test_update_retains_annotation_alignment_and_recomputes_the_column(
     assert run_cli("update")[0] == 0
     updated, _ = load_document(path)
     assert updated.settings.align_annotations
+    assert updated.settings.style == style
     assert updated.tree.annotation == document.tree.annotation
     assert name in {node.name for node in updated.tree.walk()}
     assert run_cli("check")[0] == 0

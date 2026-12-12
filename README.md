@@ -195,7 +195,7 @@ Use a terminal and font that display Unicode tree characters, or choose ASCII ou
 
 ## Technical details
 
-Textual treestamps use fenced Unicode or ASCII branches.
+Textual treestamps use fenced Unicode, conventional ASCII, or ASCII `+--` branches. Choose the branch style in either editor.
 
 The editor has to define a reserved sequence to be the delimiter between a filename and the annotation that follows it. In this case, it's `  # ` (space-space-hash-space). The problem is: this sequence is legal within a filename. This creates the potential for ambiguity for the parser. To avoid this, and maintain support for these uncommon filenames, pathnames whose final segment contains that sequence are stored in the config block in a `special_paths` array (see [special-path-resolution](https://github.com/reponomics/treestamp/blob/main/docs/special-path-resolution.md)).
 
@@ -247,7 +247,7 @@ hidden = [
 ├── scripts/ (10 files, 1 folder)  # Installed-package acceptance
 ├── src/
 │   └── treestamp/ (34 files)  # Shared model and terminal editor
-├── tests/ (51 files, 1 folder)  # Contract and integration tests
+├── tests/ (52 files, 1 folder)  # Contract and integration tests
 ├── web/  # Hosted editor: a FastAPI adapter over the same package
 │   ├── scripts/ (3 files)
 │   ├── src/
@@ -276,13 +276,40 @@ The alternate styles below are generated from the same tree and checked for fres
 |-- scripts/ (10 files, 1 folder)  # Installed-package acceptance
 |-- src/
 |   `-- treestamp/ (34 files)  # Shared model and terminal editor
-|-- tests/ (51 files, 1 folder)  # Contract and integration tests
+|-- tests/ (52 files, 1 folder)  # Contract and integration tests
 |-- web/  # Hosted editor: a FastAPI adapter over the same package
 |   |-- scripts/ (3 files)
 |   |-- src/
 |   |   `-- treestamp_web/ (15 files, 2 folders)
 |   `-- tests/ (22 files, 3 folders)
 `-- README.md
+```
+
+Maintained with [treestamp](https://github.com/reponomics/treestamp)
+
+</details>
+
+<details>
+<summary>View ASCII +-- style</summary>
+
+```sh
+./
++-- .github/  # GitHub Actions workflows and community docs
+|   +-- workflows/ (11 files)
++-- assets/ (2 files, 1 folder)
++-- docs/  # Project documentation
+|   +-- adr/ (11 files)
+|   +-- planning/ (2 files)
++-- scripts/ (10 files, 1 folder)  # Installed-package acceptance
++-- src/
+|   +-- treestamp/ (34 files)  # Shared model and terminal editor
++-- tests/ (52 files, 1 folder)  # Contract and integration tests
++-- web/  # Hosted editor: a FastAPI adapter over the same package
+|   +-- scripts/ (3 files)
+|   +-- src/
+|   |   +-- treestamp_web/ (15 files, 2 folders)
+|   +-- tests/ (22 files, 3 folders)
++-- README.md
 ```
 
 Maintained with [treestamp](https://github.com/reponomics/treestamp)

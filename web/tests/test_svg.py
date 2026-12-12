@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 
 from treestamp.document import Document, parse_document, render_region
 from treestamp.gitio import capture_snapshot
-from treestamp.model import Node, Settings
+from treestamp.model import TEXT_STYLES, Node, Settings
 from treestamp.session import TreeSession
 from treestamp.svg import SvgAppearance, parse_svg, render_svg, render_svg_variants
 from treestamp_web.app import create_app
@@ -328,12 +328,15 @@ def test_export_rejects_prose_and_contradictory_preferences(client: TestClient) 
         assert response.status_code == 422, response.text
 
 
-def test_export_preserves_unobservable_text_preferences(client: TestClient) -> None:
+@pytest.mark.parametrize("text_style", TEXT_STYLES)
+def test_export_preserves_unobservable_text_preferences(
+    client: TestClient, text_style: str
+) -> None:
     response = client.post(
-        "/api/export/svg", json=export_body(text_style="ascii", show_counts=False)
+        "/api/export/svg", json=export_body(text_style=text_style, show_counts=False)
     )
     artifact = parse_svg(response.json()["variants"]["adaptive"].encode())
-    assert artifact.document.settings.style == "ascii"
+    assert artifact.document.settings.style == text_style
     assert not artifact.document.settings.show_counts
 
 

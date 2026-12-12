@@ -8,7 +8,7 @@ import pytest
 
 from treestamp.document import Document, parse_document, render_region
 from treestamp.errors import MarkerError
-from treestamp.model import Node, Settings
+from treestamp.model import TEXT_STYLES, Node, Settings
 from treestamp.svg import (
     SvgAppearance,
     parse_svg,
@@ -50,7 +50,7 @@ def sample(style: str = "unicode") -> Document:
     )
 
 
-@pytest.mark.parametrize("style", ["unicode", "ascii"])
+@pytest.mark.parametrize("style", TEXT_STYLES)
 @pytest.mark.parametrize("theme", ["adaptive", "light", "dark"])
 def test_all_kinds_paths_counts_scope_hiding_round_trip(style: str, theme: str) -> None:
     document = sample(style)
@@ -69,7 +69,7 @@ def test_all_kinds_paths_counts_scope_hiding_round_trip(style: str, theme: str) 
     )
 
 
-@pytest.mark.parametrize("style", ["unicode", "ascii"])
+@pytest.mark.parametrize("style", TEXT_STYLES)
 @pytest.mark.parametrize("counts", [True, False])
 def test_unobservable_preferences_are_retained(style: str, counts: bool) -> None:
     document = Document(Node(".", "", "dir"), Settings(style=style, show_counts=counts))
@@ -275,7 +275,7 @@ def test_imported_css_is_discarded_in_adaptive_svg() -> None:
     assert render_svg(artifact.document, artifact.appearance) == original
 
 
-@pytest.mark.parametrize("text_style", ["unicode", "ascii"])
+@pytest.mark.parametrize("text_style", TEXT_STYLES)
 def test_variant_bundle_matches_individual_artifacts(text_style: str) -> None:
     from treestamp.svg import render_svg_variants
     from treestamp.svg_metadata import MAX_SVG_BYTES

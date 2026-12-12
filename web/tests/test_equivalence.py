@@ -6,7 +6,7 @@ from fastapi.testclient import TestClient
 from treestamp.cli_inputs import read_source
 from treestamp.document import Document, parse_document, render_region
 from treestamp.gitio import capture_snapshot
-from treestamp.model import Settings, repo_path
+from treestamp.model import TEXT_STYLES, Settings, repo_path
 from treestamp.session import TreeSession
 
 from .conftest import Repo
@@ -31,7 +31,7 @@ def post_op(
     return response.json()
 
 
-@pytest.mark.parametrize("style", ["unicode", "ascii"])
+@pytest.mark.parametrize("style", TEXT_STYLES)
 @pytest.mark.parametrize("counts", [True, False])
 @pytest.mark.parametrize("aligned", [True, False])
 @pytest.mark.parametrize("root", [".", "sub"])

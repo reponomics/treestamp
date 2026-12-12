@@ -23,6 +23,7 @@ from treestamp.model import (
     KIND_GITLINK,
     KIND_SYMLINK,
     LIST_STYLE_REMOVED,
+    TEXT_BRANCHES,
     TEXT_STYLES,
     Node,
     Settings,
@@ -157,22 +158,20 @@ def render_tree_with_paths(
     validate_tree(tree)
     rows = [(_row_head(tree), normalize_annotation(tree.annotation))]
     registered: dict[int, str] = {}
+    tee, end, pipe, blank = TEXT_BRANCHES[settings.style]
 
     def visit(node: Node, prefix: str) -> None:
         for index, child in enumerate(node.children):
             if _needs_registration(child.name):
                 registered[len(rows)] = repo_path(child.path, settings.root)
             last = index == len(node.children) - 1
-            tee, end, pipe = ("├── ", "└── ", "│   ")
-            if settings.style == "ascii":
-                tee, end, pipe = ("|-- ", "`-- ", "|   ")
             rows.append(
                 (
                     prefix + (end if last else tee) + _row_head(child),
                     normalize_annotation(child.annotation),
                 )
             )
-            visit(child, prefix + ("    " if last else pipe))
+            visit(child, prefix + (blank if last else pipe))
 
     visit(tree, "")
     column = (
@@ -310,14 +309,11 @@ def _parse_entry(head: str, annotation: str, parent: str) -> Node:
     )
 
 
-_INDENTS = {"ascii": ("|   ", "    "), "unicode": ("│   ", "    ")}
-_CONNECTORS = {"ascii": ("|-- ", "`-- "), "unicode": ("├── ", "└── ")}
-
-
 def _depth_row(line: str, style: str) -> tuple[int, str]:
     # No indent unit is also a connector, so stripping indents greedily finds
     # the only possible split, in linear time.
-    indents, connectors = _INDENTS[style], _CONNECTORS[style]
+    tee, end, pipe, blank = TEXT_BRANCHES[style]
+    indents, connectors = (pipe, blank), (tee, end)
     width = len(indents[0])
     offset = 0
     while line.startswith(indents, offset):
@@ -335,8 +331,9 @@ def detect_style(text: str, *, fenced: bool = False) -> str:
     if len(lines) > 1:
         if lines[1].startswith("- "):
             raise MarkerError(LIST_STYLE_REMOVED)
-        if lines[1].startswith(("|-- ", "`-- ")):
-            return "ascii"
+        for style, (tee, end, _, _) in TEXT_BRANCHES.items():
+            if lines[1].startswith((tee, end)):
+                return style
     elif (
         lines
         and not fenced
