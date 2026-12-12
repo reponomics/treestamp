@@ -40,6 +40,7 @@ def assert_chrome_fits(app: TreestampApp) -> None:
         "H",
         "S",
         "a",
+        "A",
         "c",
         "s",
         "t",

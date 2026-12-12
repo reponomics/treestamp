@@ -9,7 +9,12 @@ from treestamp.document import Document, parse_document, render_region
 from treestamp.errors import MarkerError
 from treestamp.model import Node, Settings
 
-RESERVED_NAMES = ("odd -> name", "vendor [gitlink]", "raw\udcff\n -> name  # [gitlink]")
+RESERVED_NAMES = (
+    "odd -> name",
+    "literal ->",
+    "vendor [gitlink]",
+    "raw\udcff\n -> name  # [gitlink]",
+)
 
 
 @pytest.mark.parametrize("style", ["unicode", "ascii"])

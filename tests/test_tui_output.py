@@ -95,6 +95,34 @@ def test_attribution_toggle_loaded_write_and_print(editor: EditorController) -> 
     asyncio.run(journey())
 
 
+def test_annotation_alignment_toggle_preview_write_and_print(
+    editor: EditorController,
+) -> None:
+    destination = editor.state.snapshot.repo / "aligned.md"
+    write_document(editor.document(), destination, create=True)
+    editor.adopt(editor.prepare_load(destination.name))
+    with editor.edit():
+        editor.state.session.set_annotation("", "root note")
+    editor.write(destination.name)
+
+    async def journey() -> None:
+        app = TreestampApp(editor)
+        async with app.run_test() as pilot:
+            assert not app.session.settings.align_annotations
+            await press(pilot, "A")
+            assert app.session.settings.align_annotations and app.editor.dirty
+            await press(pilot, "v")
+            assert "# root note" in app.screen.query_one(TextArea).text
+            await press(pilot, "escape", "w")
+            assert not app.editor.dirty
+            assert parse_document(destination.read_bytes()).settings.align_annotations
+            await press(pilot, "A", "p")
+        assert app.return_value is True
+        assert not app.editor.document().settings.align_annotations
+
+    asyncio.run(journey())
+
+
 @pytest.mark.parametrize(
     ("platform", "available", "expected"),
     [

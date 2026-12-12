@@ -33,6 +33,7 @@ const fields = {
   root: document.getElementById("root"),
   show_counts: document.getElementById("show_counts"),
   attribution: document.getElementById("attribution"),
+  align_annotations: document.getElementById("align_annotations"),
   document: document.getElementById("document"),
 };
 const visitRepo = document.getElementById("visit-repo");
@@ -98,6 +99,7 @@ function formValues() {
     style: fields.style.value,
     show_counts: fields.show_counts.checked,
     attribution: fields.attribution.checked,
+    align_annotations: fields.align_annotations.checked,
     root: fields.root.value,
     document: fields.document.value,
   };
@@ -115,6 +117,7 @@ function setValues(values) {
   if ("style" in values) fields.style.value = values.style;
   if ("show_counts" in values) fields.show_counts.checked = values.show_counts;
   if ("attribution" in values) fields.attribution.checked = values.attribution;
+  if ("align_annotations" in values) fields.align_annotations.checked = values.align_annotations;
   if ("root" in values) fields.root.value = values.root;
   if ("document" in values) fields.document.value = values.document;
 }
@@ -194,10 +197,13 @@ function rowElement(row, guides) {
     item.focus({ preventScroll: true });
     if (canFold && window.getSelection().isCollapsed) operate("toggle", row.path);
   });
-  appendTreeGuides(item, guides);
-
-  item.appendChild(createRowName(row, canFold));
-  appendRowDetails(item, row);
+  const head = document.createElement("span");
+  head.className = "row-head";
+  appendTreeGuides(head, guides);
+  head.appendChild(createRowName(row, canFold));
+  appendRowDetails(head, row);
+  item.appendChild(head);
+  if (row.annotation) item.appendChild(Object.assign(document.createElement("span"), { className: "note", textContent: `# ${row.annotation}` }));
   return item;
 }
 
@@ -221,7 +227,6 @@ function createRowName(row, canFold) {
 function appendRowDetails(item, row) {
   if (rowSuffix(row)) item.appendChild(Object.assign(document.createElement("span"), { className: "target", textContent: rowSuffix(row) }));
   if (row.kind === "dir" && row.collapsed && row.counts) item.appendChild(Object.assign(document.createElement("span"), { className: "counts", textContent: row.counts }));
-  if (row.annotation) item.appendChild(Object.assign(document.createElement("span"), { className: "note", textContent: `# ${row.annotation}` }));
 }
 
 function selectRow(path) {
@@ -406,6 +411,7 @@ function render(data, opening = false) {
 // Render validated data without changing the accepted session, URL, or draft.
 function presentPreview(data, prepared) {
   presented = { data, prepared };
+  rowsList.classList.toggle("align-annotations", Boolean(data.state.curation.settings.align_annotations));
   document.getElementById("tree-document").textContent = displayPath(data.document);
   document.querySelector(".canvas-caption").hidden = !data.document;
   status.textContent = "";
@@ -452,7 +458,7 @@ function rememberPreviewDOM() {
   const containers = [rowsList, region, document.getElementById("active-repository")];
   const contents = containers.map((node) => [node, [...node.childNodes]]);
   const nodes = [
-    document.getElementById("tree-document"), document.querySelector(".canvas-caption"),
+    rowsList, document.getElementById("tree-document"), document.querySelector(".canvas-caption"),
     status, visitRepo, repoInfo, errorPanel,
     document.getElementById("reset-tree"), document.getElementById("tree-attribution"),
     copy, copyLabel, copyStatus, revealLabel, showAll, rowNote, rowVisibility, selectedPathLabel,
@@ -619,6 +625,7 @@ async function sendOperation(type, path, text) {
     fields.style.value = accepted.state.curation.settings.style;
     fields.show_counts.checked = accepted.state.curation.settings.show_counts;
     fields.attribution.checked = Boolean(accepted.state.curation.settings.attribution);
+    fields.align_annotations.checked = Boolean(accepted.state.curation.settings.align_annotations);
     reveal.checked = Boolean(accepted.revealed);
   }
   return saved;
@@ -903,7 +910,7 @@ resetConfirm.addEventListener("click", async () => {
 });
 
 // Presentation changes apply to the current draft; entry choices stay provisional.
-for (const name of ["style", "show_counts", "attribution"]) {
+for (const name of ["style", "show_counts", "attribution", "align_annotations"]) {
   fields[name].addEventListener("change", () => { if (editor) operate("present"); });
 }
 reveal.addEventListener("change", () => { if (editor) operate("restore"); });

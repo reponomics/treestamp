@@ -188,17 +188,27 @@ test("new source parameters only select repository-relative root and document", 
 
 test("one count toggle edits presentation and retains the selected root", () => {
   const settings = { root: "docs", style: "unicode", show_counts: true };
-  assert.deepEqual(settingsFromValues(settings, { style: "ascii", show_counts: false }), { root: "docs", style: "ascii", show_counts: false, attribution: false });
-  assert.deepEqual(valuesFromSettings(settings), { ...settings, attribution: false });
+  assert.deepEqual(settingsFromValues(settings, { style: "ascii", show_counts: false }), { root: "docs", style: "ascii", show_counts: false, attribution: false, align_annotations: false });
+  assert.deepEqual(valuesFromSettings(settings), { ...settings, attribution: false, align_annotations: false });
 });
 
 test("attribution defaults off for old drafts and survives form and shared state round trips", () => {
   const original = { root: "docs", style: "unicode", show_counts: true };
   const enabled = settingsFromValues(original, { ...valuesFromSettings(original), attribution: true });
-  assert.deepEqual(enabled, { ...original, attribution: true });
+  assert.deepEqual(enabled, { ...original, attribution: true, align_annotations: false });
   const restored = decodeState(encodeState({ settings: enabled })).settings;
   assert.equal(valuesFromSettings(restored).attribution, true);
-  assert.deepEqual(settingsFromValues(restored, { ...valuesFromSettings(restored), attribution: false }), { ...original, attribution: false });
+  assert.deepEqual(settingsFromValues(restored, { ...valuesFromSettings(restored), attribution: false }), { ...original, attribution: false, align_annotations: false });
+});
+
+test("annotation alignment defaults off for old drafts and survives form and state round trips", () => {
+  const original = { root: "docs", style: "unicode", show_counts: true };
+  assert.equal(valuesFromSettings(original).align_annotations, false);
+  const enabled = settingsFromValues(original, { ...valuesFromSettings(original), align_annotations: true });
+  assert.equal(enabled.align_annotations, true);
+  const restored = decodeState(encodeState({ settings: enabled })).settings;
+  assert.equal(valuesFromSettings(restored).align_annotations, true);
+  assert.equal(settingsFromValues(restored, { ...valuesFromSettings(restored), align_annotations: false }).align_annotations, false);
 });
 
 test("operation bodies retain the captured source and baseline while editing curation", () => {
@@ -265,6 +275,7 @@ test("incomplete preview responses cannot replace the accepted draft", async () 
     data => { data.state.curation.settings.style = "unknown"; },
     data => { data.state.curation.settings.style = "list"; },
     data => { data.state.curation.settings.show_counts = "true"; },
+    data => { data.state.curation.settings.align_annotations = "true"; },
     data => { data.state.curation.settings.root = { git_bytes: "f" }; },
     data => { data.root = { git_bytes: "zz" }; },
     data => { data.document = {}; },

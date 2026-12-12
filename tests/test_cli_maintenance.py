@@ -27,6 +27,29 @@ def test_check_update_idempotence_and_unbounded_additions(repo: Repo) -> None:
     assert run_cli("update")[0] == 0 and path.read_bytes() == updated
 
 
+def test_update_retains_annotation_alignment_and_recomputes_the_column(
+    repo: Repo,
+) -> None:
+    path = stamp(repo)
+    original, _ = load_document(path)
+    document = replace(
+        original,
+        tree=replace(original.tree, annotation="root note"),
+        settings=replace(original.settings, align_annotations=True),
+    )
+    write_document(document, path)
+    assert run_cli("check")[0] == 0
+    name = "new-file-with-a-longer-name.py"
+    repo.write(name)
+    repo.add(name)
+    assert run_cli("update")[0] == 0
+    updated, _ = load_document(path)
+    assert updated.settings.align_annotations
+    assert updated.tree.annotation == document.tree.annotation
+    assert name in {node.name for node in updated.tree.walk()}
+    assert run_cli("check")[0] == 0
+
+
 @pytest.mark.parametrize("eol", [b"\n", b"\r\n"], ids=["lf", "crlf"])
 @pytest.mark.parametrize(
     "boundary",

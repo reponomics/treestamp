@@ -83,6 +83,8 @@ For new users, `treestamp` opens the editor with a tree rooted at the current wo
 
 Use the editor to expand the important parts of the directory tree, hide the dotfiles or any other distractions, and add helpful notes.
 
+Enable **Align annotations** in the web editor's settings to align notes in its editor pane and generated text and SVG treestamps. In the terminal editor, press <kbd>A</kbd> to align generated output.
+
 **Terminal**
 
 ![Terminal editor: hide a directory, annotate the entry point, and preview the finished tree.](https://raw.githubusercontent.com/reponomics/treestamp/main/assets/demos/terminal.gif)
@@ -245,7 +247,7 @@ hidden = [
 ├── scripts/ (10 files, 1 folder)  # Installed-package acceptance
 ├── src/
 │   └── treestamp/ (34 files)  # Shared model and terminal editor
-├── tests/ (50 files, 1 folder)  # Contract and integration tests
+├── tests/ (51 files, 1 folder)  # Contract and integration tests
 ├── web/  # Hosted editor: a FastAPI adapter over the same package
 │   ├── scripts/ (3 files)
 │   ├── src/
@@ -274,7 +276,7 @@ The alternate styles below are generated from the same tree and checked for fres
 |-- scripts/ (10 files, 1 folder)  # Installed-package acceptance
 |-- src/
 |   `-- treestamp/ (34 files)  # Shared model and terminal editor
-|-- tests/ (50 files, 1 folder)  # Contract and integration tests
+|-- tests/ (51 files, 1 folder)  # Contract and integration tests
 |-- web/  # Hosted editor: a FastAPI adapter over the same package
 |   |-- scripts/ (3 files)
 |   |-- src/

@@ -25,7 +25,8 @@ export const EXAMPLES = {
       "root": ".",
       "style": "unicode",
       "show_counts": true,
-      "attribution": false
+      "attribution": false,
+      "align_annotations": false
     },
     "entries": 192,
     "root_children": 5,
@@ -40,7 +41,8 @@ export const EXAMPLES = {
           "root": ".",
           "style": "unicode",
           "show_counts": true,
-          "attribution": false
+          "attribution": false,
+          "align_annotations": false
         },
         "expanded": [
           "src",
@@ -108,7 +110,8 @@ export const EXAMPLES = {
           "root": ".",
           "style": "unicode",
           "show_counts": true,
-          "attribution": false
+          "attribution": false,
+          "align_annotations": false
         },
         "expanded": [
           "src",

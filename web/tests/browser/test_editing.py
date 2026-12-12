@@ -396,6 +396,26 @@ def test_attribution_toggle_updates_copy_and_survives_reload(
     assert trailer not in page.evaluate("window.copiedBlocks[0]")
 
 
+def test_output_alignment_survives_reload_and_discard_restores_default(
+    page: Page, service: str
+) -> None:
+    page.set_viewport_size({"width": 1280, "height": 900})
+    open_editor(page, service)
+    original = page.locator("#region").text_content()
+    alignment = page.locator("#align_annotations")
+    expect(alignment).not_to_be_checked()
+    alignment.check()
+    expect(page.locator("#region")).to_contain_text("align_annotations = true")
+    edited = page.locator("#region").text_content()
+    page.reload()
+    expect(alignment).to_be_checked()
+    expect(page.locator("#region")).to_have_text(edited)
+    page.locator("#reset-tree").click()
+    page.locator("#reset-confirm").click()
+    expect(alignment).not_to_be_checked()
+    expect(page.locator("#region")).to_have_text(original)
+
+
 def test_failed_copy_does_not_report_success(page: Page, service: str) -> None:
     page.add_init_script("""
         Object.defineProperty(navigator, "clipboard", {value: {

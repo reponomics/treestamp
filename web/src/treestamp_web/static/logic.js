@@ -54,7 +54,7 @@ export function sourceSelection(values, original = {}) {
 }
 
 export function settingsFromValues(base, values) {
-  return { ...base, style: values.style, show_counts: Boolean(values.show_counts), attribution: Boolean(values.attribution) };
+  return { ...base, style: values.style, show_counts: Boolean(values.show_counts), attribution: Boolean(values.attribution), align_annotations: Boolean(values.align_annotations) };
 }
 
 export function valuesFromQuery(query) {
@@ -68,7 +68,7 @@ export function valuesFromQuery(query) {
 }
 
 export function valuesFromSettings(settings) {
-  return { root: displayPath(settings.root), style: settings.style, show_counts: settings.show_counts, attribution: Boolean(settings.attribution) };
+  return { root: displayPath(settings.root), style: settings.style, show_counts: settings.show_counts, attribution: Boolean(settings.attribution), align_annotations: Boolean(settings.align_annotations) };
 }
 
 // A DOM identity is independent of replacement characters in a displayed byte name.
@@ -136,7 +136,8 @@ function validPath(value) {
 
 function validSettings(settings) {
   return Boolean(settings) && ["unicode", "ascii"].includes(settings.style) && typeof settings.show_counts === "boolean"
-    && (settings.attribution === undefined || typeof settings.attribution === "boolean") && validPath(settings.root);
+    && (settings.attribution === undefined || typeof settings.attribution === "boolean")
+    && (settings.align_annotations === undefined || typeof settings.align_annotations === "boolean") && validPath(settings.root);
 }
 
 export function isDisplayableSession(saved) {

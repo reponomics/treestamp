@@ -643,10 +643,12 @@ def test_special_rows_do_not_revisit_following_ordinary_rows(
     original = codec._parse_row
     calls = 0
 
-    def counted(text: str, parent: str, *, root: bool = False) -> Node:
+    def counted(
+        text: str, parent: str, *, root: bool = False, align_annotations: bool = False
+    ) -> Node:
         nonlocal calls
         calls += 1
-        return original(text, parent, root=root)
+        return original(text, parent, root=root, align_annotations=align_annotations)
 
     monkeypatch.setattr(codec, "_parse_row", counted)
     parsed = parse_tree(text, special_paths=dict(enumerate(names, 1)))

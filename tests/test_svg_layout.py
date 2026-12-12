@@ -6,7 +6,7 @@ import pytest
 
 from treestamp.document import Document
 from treestamp.errors import MarkerError
-from treestamp.model import Node
+from treestamp.model import Node, Settings
 from treestamp.svg_layout import (
     CELL,
     INDENT,
@@ -94,3 +94,29 @@ def test_width_is_conservative_for_unicode_and_controls_are_visible() -> None:
     assert cell_width("界界") == 4
     assert cell_width("e\u0301") >= 2
     assert display_text("\udc80\x00\u202e\ufffe") == "\\x80\\x00\\u202e\\ufffe"
+
+
+def test_aligned_notes_clear_unannotated_heads_and_exclude_attribution() -> None:
+    wide = "wide name" * 10
+    document = Document(
+        Node(
+            ".",
+            "",
+            "dir",
+            (
+                Node("short", "short", "file", annotation="child note"),
+                Node(wide, wide, "file"),
+            ),
+            annotation="root note",
+        ),
+        Settings(align_annotations=True, attribution=True),
+    )
+    layout = continuous_layout(document)
+    heads = [run for run in layout.labels if run.role != "note"]
+    notes = [run for run in layout.labels if run.text.startswith("# ")]
+    column = max(run.x + (cell_width(run.text) + 2) * CELL for run in heads)
+    assert {run.x for run in notes} == {column}
+    assert layout.labels[-1].x == PADDING
+    assert all(
+        run.x + cell_width(run.text) * CELL < layout.width for run in layout.labels
+    )

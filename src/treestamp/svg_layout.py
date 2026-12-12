@@ -8,7 +8,7 @@ Dimensions use conservative monospace cells; they are not browser font metrics.
 from __future__ import annotations
 
 import unicodedata
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
 from treestamp.codec import format_counts
@@ -115,6 +115,8 @@ def continuous_layout(document: Document) -> Layout:
         baseline += height
         stack.extend((child, depth + 1) for child in reversed(node.children))
     branches = _branches(nodes, positions)
+    if document.settings.align_annotations:
+        labels = _align_annotations(labels)
     if document.settings.attribution:
         baseline += 8
         labels.append(TextRun(PADDING, baseline, "Maintained with treestamp", "note"))
@@ -124,6 +126,15 @@ def continuous_layout(document: Document) -> Layout:
     if width > MAX_WIDTH or height > MAX_HEIGHT:
         raise MarkerError("SVG layout exceeds the supported image dimensions")
     return Layout(max(240, width), height, tuple(labels), tuple(branches))
+
+
+def _align_annotations(labels: list[TextRun]) -> list[TextRun]:
+    column = max(
+        run.x + (cell_width(run.text) + 2) * CELL
+        for run in labels
+        if run.role != "note"
+    )
+    return [replace(run, x=column) if run.role == "note" else run for run in labels]
 
 
 def _branches(

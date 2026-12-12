@@ -71,6 +71,7 @@ HELP = (
     "c               Show or hide counts on collapsed directories",
     "s               Switch between Unicode and ASCII styles",
     "t               Include or remove the Maintained with treestamp trailer",
+    "A               Align annotations in printed and SVG output",
     "",
     "OUTPUT",
     "v               Preview the printed tree",
@@ -127,6 +128,11 @@ EDITOR_COMMANDS = (
         "attribution",
         "Toggle attribution footer",
         "Include or remove Maintained with treestamp",
+    ),
+    (
+        "alignment",
+        "Toggle output annotation alignment",
+        "Align annotations in printed and SVG output",
     ),
     (
         "preview",

@@ -36,6 +36,7 @@ def test_reset_restores_transfers_and_skips_without_reloading_source(
     edited = op(service, edited, "collapse", "new")
     edited.state["curation"]["settings"]["style"] = "ascii"
     edited.state["curation"]["settings"]["show_counts"] = False
+    edited.state["curation"]["settings"]["align_annotations"] = True
     edited = op(service, edited, "present")
     before = deepcopy(edited.state)
     restored = op(service, edited, "reset")

@@ -414,6 +414,11 @@ def test_invalid_transfer_preview_restores_previous_draft_and_presentation(
     page.goto(placement_service + "/")
     page.locator("#explore-example").click()
     expect(page.locator("#workspace")).to_be_visible()
+    page.locator("#align_annotations").check()
+    expect(page.locator("#rows")).to_have_attribute("aria-busy", "false")
+    assert page.locator("#rows").evaluate(
+        "node => node.classList.contains('align-annotations')"
+    )
     page.locator("#tab-stamp").click()
     previous = page.locator("#region").text_content()
     rows = page.locator("#rows").inner_html()
@@ -439,6 +444,9 @@ def test_invalid_transfer_preview_restores_previous_draft_and_presentation(
     expect(page.locator("#tab-stamp")).to_have_attribute("aria-selected", "true")
     expect(page.locator("#region")).to_have_text(previous)
     assert page.locator("#rows").inner_html() == rows
+    assert page.locator("#rows").evaluate(
+        "node => node.classList.contains('align-annotations')"
+    )
     assert page.evaluate(DRAFT) == saved
     assert page.url == urljoin(address, "/")
     page.locator("#entry-change-repo").click()
