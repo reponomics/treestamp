@@ -168,7 +168,7 @@ The browser application uses these endpoints. They exist to serve that applicati
 | `POST /api/export/svg` | Complete textual `region`, `text_style`, `show_counts`, graphical `style`, optional `icons` | Complete Adaptive/Light/Dark SVG variants |
 | `GET /healthz` | None | Liveness, versions, build commit, credential type, last observed GitHub budget, and cache statistics |
 
-The source envelope retains the opening ID and, for multiple regions, a one-based `region` locator bound to the pinned document and baseline. Anonymous sources omit `id`. Mutable `draft_id` is separate; `initial_id` records the opening value for Discard. Explicit null means anonymous. Renaming changes exported metadata without changing the source selector or baseline. Captured URLs select the source region and carry unsaved metadata in state.
+The source envelope retains the opening ID and, for multiple regions, a one-based `region` locator bound to the pinned document and baseline. Anonymous sources omit `id`. Mutable `draft_id` is separate; `include_id` controls emission without clearing that value, and `initial_id` records the opening value for Discard. Explicit null means anonymous. Renaming changes exported metadata without changing the source selector or baseline. Captured URLs select the source region and carry unsaved metadata in state.
 
 The state envelope carries the curation (expanded and hidden paths, annotations, and settings), the source it was created from, current and initial IDs, a document baseline (the text region for Markdown or metadata-only SVG), optional SVG appearance, an optional `initial_curation` baseline, and a revision counter. The browser sends the latest envelope with current presentation settings and the requested operation. Operation types:
 
@@ -179,7 +179,7 @@ The state envelope carries the curation (expanded and hidden paths, annotations,
 | `unhide_all` | Show all hidden entries |
 | `annotate` | Set the annotation of `path` to `text`; empty text removes it |
 | `identifier` | Set the draft ID to `text`; empty text clears it |
-| `assign_identifier` | Generate a short ID against known destination IDs and apply it |
+| `toggle_identifier` | Toggle output inclusion, retaining the ID; assign one on the first enable for an anonymous draft |
 | `present` | Re-render with the settings in the state, such as drawing style or counts |
 | `restore` | Re-render a captured session without counting as an edit |
 | `reset` | Restore `initial_curation`, captured after note placement, and the opening ID against the same snapshot |

@@ -256,7 +256,7 @@ hidden = [
 │   ├── scripts/ (3 files)
 │   ├── src/
 │   │   └── treestamp_web/ (18 files, 2 folders)
-│   └── tests/ (24 files, 3 folders)
+│   └── tests/ (25 files, 3 folders)
 └── README.md
 ```
 
@@ -285,7 +285,7 @@ The alternate styles below are generated from the same tree and checked for fres
 |   |-- scripts/ (3 files)
 |   |-- src/
 |   |   `-- treestamp_web/ (18 files, 2 folders)
-|   `-- tests/ (24 files, 3 folders)
+|   `-- tests/ (25 files, 3 folders)
 `-- README.md
 ```
 
@@ -312,7 +312,7 @@ Maintained with [treestamp](https://github.com/reponomics/treestamp)
 |   +-- scripts/ (3 files)
 |   +-- src/
 |   |   +-- treestamp_web/ (18 files, 2 folders)
-|   +-- tests/ (24 files, 3 folders)
+|   +-- tests/ (25 files, 3 folders)
 +-- README.md
 ```
 

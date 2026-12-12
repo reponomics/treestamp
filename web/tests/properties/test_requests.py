@@ -46,6 +46,7 @@ def _request_body(treestamp_id: str | None = None) -> dict[str, Any]:
         "opening",
         draft_id=treestamp_id,
         initial_id=treestamp_id,
+        include_id=treestamp_id is not None,
     )
     return {
         "owner": source["owner"],

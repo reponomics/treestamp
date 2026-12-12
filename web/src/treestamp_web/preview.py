@@ -79,7 +79,7 @@ OPERATIONS = (
     "unhide_all",
     "annotate",
     "identifier",
-    "assign_identifier",
+    "toggle_identifier",
 )
 PARAMETERS = (
     "url",
@@ -264,14 +264,19 @@ class OpRequest:
     document: str = DEFAULT_DOCUMENT
 
 
-def _draft_identifier(request: OpRequest, snapshot: Snapshot) -> str | None:
+def _identifier_state(
+    request: OpRequest, snapshot: Snapshot
+) -> tuple[str | None, bool]:
+    envelope = request.envelope
     if request.op.type == "reset":
-        return request.envelope.initial_id
+        return envelope.initial_id, envelope.initial_id is not None
     if request.op.type == "identifier":
-        return request.op.text or None
-    if request.op.type == "assign_identifier":
-        return identifier_candidate(snapshot, request.envelope)
-    return request.envelope.draft_id
+        return request.op.text or None, bool(request.op.text)
+    if request.op.type == "toggle_identifier":
+        if envelope.include_id:
+            return envelope.draft_id, False
+        return envelope.draft_id or identifier_candidate(snapshot, envelope), True
+    return envelope.draft_id, envelope.include_id
 
 
 def _fresh_identifier(request: PreviewRequest) -> str | None:
@@ -637,6 +642,7 @@ class PreviewService:
             svg_appearance=appearance,
             draft_id=identifier,
             initial_id=identifier,
+            include_id=identifier is not None,
         )
         result = self._compose(
             request.repository,
@@ -677,9 +683,11 @@ class PreviewService:
             appearance = parse_artifact(request.envelope.baseline).appearance
         request.op.apply(session)
         try:
-            identifier = validate_identifier_change(
-                snapshot, request.envelope, _draft_identifier(request, snapshot)
-            )
+            identifier, include_id = _identifier_state(request, snapshot)
+            if include_id:
+                identifier = validate_identifier_change(
+                    snapshot, request.envelope, identifier
+                )
         except MarkerError as exc:
             raise PreviewError(400, "invalid_op", str(exc)) from None
         envelope = replace(
@@ -689,6 +697,7 @@ class PreviewService:
             initial_curation=initial,
             svg_appearance=appearance,
             draft_id=identifier,
+            include_id=include_id,
         )
         result = self._compose(
             request.repository,
@@ -860,7 +869,7 @@ class PreviewService:
             tree,
             session.settings,
             hidden,
-            id=envelope.draft_id,
+            id=envelope.draft_id if envelope.include_id else None,
         )
         try:
             baseline = (

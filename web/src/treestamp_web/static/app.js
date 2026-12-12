@@ -17,6 +17,7 @@ import {
   pathKey,
   hintFor,
   isPristineExampleState,
+  includesId,
   opBody,
   parseRoute,
   previewParams,
@@ -164,6 +165,10 @@ function clearCountdown() {
 }
 
 function showError(message, hint, retryAfter, code = "") {
+  if (idDialog.open) {
+    showIdentifierError([message, hint].filter(Boolean).join(" "));
+    return;
+  }
   errorMessage.textContent = message;
   errorHint.textContent = hint || "";
   errorPanel.hidden = false;
@@ -424,13 +429,11 @@ function presentPreview(data, prepared) {
   presented = { data, prepared };
   rowsList.classList.toggle("align-annotations", Boolean(data.state.curation.settings.align_annotations));
   const identity = draftId(data.state);
-  document.getElementById("draft-id").value = identity ?? "";
-  document.getElementById("draft-id").removeAttribute("aria-invalid");
-  document.getElementById("draft-id").setCustomValidity("");
-  document.getElementById("draft-id-assign").hidden = identity !== null;
-  const sourceContext = displayPath(data.document) || (identity ? "New treestamp" : "");
-  document.getElementById("tree-document").textContent = sourceContext + (identity ? ` · ID: ${identity}` : "");
-  document.querySelector(".canvas-caption").hidden = !data.document && !identity;
+  document.getElementById("include-id").checked = includesId(data.state);
+  document.getElementById("include-id").disabled = identifierBusy;
+  document.getElementById("change-id").disabled = !includesId(data.state) || identifierBusy;
+  document.getElementById("tree-document").textContent = displayPath(data.document) || "New treestamp";
+  document.getElementById("tree-id").textContent = identity ?? "None";
   status.textContent = "";
 
   document.querySelectorAll("[data-repo-branch]").forEach((node) => { node.textContent = data.repository.default_branch || "Unavailable"; });
@@ -474,13 +477,13 @@ function rememberPreviewDOM() {
   // when there was no accepted tree yet (for example, a saved draft on startup).
   const containers = [rowsList, region, document.getElementById("active-repository")];
   const contents = containers.map((node) => [node, [...node.childNodes]]);
-  const savedID = document.getElementById("draft-id").value;
+  const includedID = document.getElementById("include-id").checked;
   const nodes = [
-    rowsList, document.getElementById("tree-document"), document.querySelector(".canvas-caption"),
+    rowsList, document.getElementById("tree-document"), document.getElementById("tree-id"),
     status, visitRepo, repoInfo, errorPanel,
     document.getElementById("reset-tree"), document.getElementById("tree-attribution"),
     copy, copyLabel, copyStatus, revealLabel, showAll, rowNote, rowVisibility, selectedPathLabel,
-    document.getElementById("draft-id-assign"),
+    document.getElementById("include-id"), document.getElementById("change-id"),
     ...document.querySelectorAll("[data-repo-branch], [data-repo-commit]"),
   ];
   const attributes = nodes.map((node) => [node, [...node.attributes].map(({ name, value }) => [name, value])]);
@@ -488,7 +491,7 @@ function rememberPreviewDOM() {
   // discard its icon and other child elements.
   const labels = nodes.filter((node) => !node.children.length).map((node) => [node, node.textContent]);
   return () => {
-    document.getElementById("draft-id").value = savedID;
+    document.getElementById("include-id").checked = includedID;
     for (const [node, children] of contents) node.replaceChildren(...children);
     for (const [node, saved] of attributes) {
       for (const attribute of [...node.attributes]) node.removeAttribute(attribute.name);
@@ -936,35 +939,83 @@ for (const name of ["style", "show_counts", "attribution", "align_annotations"])
 reveal.addEventListener("change", () => { if (editor) operate("restore"); });
 showAll.addEventListener("click", () => { if (editor) operate("unhide_all"); });
 
+const idDialog = document.getElementById("id-dialog");
+const idInput = document.getElementById("draft-id");
+const idError = document.getElementById("draft-id-error");
+const includeID = document.getElementById("include-id");
+const changeID = document.getElementById("change-id");
+const idApply = document.getElementById("draft-id-apply");
+const idCancel = document.getElementById("draft-id-cancel");
+let identifierBusy = false;
+let idSettings = null;
+
+function showIdentifierError(message) {
+  idError.textContent = message;
+  idError.hidden = false;
+  idInput.setAttribute("aria-invalid", "true");
+  idError.focus();
+}
+
 async function applyIdentifier(value, operation = "identifier") {
-  const input = document.getElementById("draft-id");
-  if (!editor || input.readOnly) return;
-  if (value && !validTreestampId(value)) {
-    input.setAttribute("aria-invalid", "true");
-    input.setCustomValidity("Use letters, digits, dots, underscores, or hyphens.");
-    input.reportValidity();
-    input.focus();
-    return;
-  }
-  input.removeAttribute("aria-invalid");
-  input.setCustomValidity("");
-  input.readOnly = true;
-  document.getElementById("draft-id-apply").disabled = true;
-  document.getElementById("draft-id-assign").disabled = true;
+  if (!editor || identifierBusy) return false;
+  identifierBusy = true;
+  includeID.disabled = true;
+  changeID.disabled = true;
+  idInput.readOnly = true;
+  idApply.disabled = true;
+  idCancel.disabled = true;
   try {
-    const accepted = await operate(operation, "", value);
-    if (!accepted && editor) input.value = draftId(editor.state) ?? "";
+    return await operate(operation, "", value);
   } finally {
-    input.readOnly = false;
-    document.getElementById("draft-id-apply").disabled = false;
-    document.getElementById("draft-id-assign").disabled = false;
+    identifierBusy = false;
+    includeID.checked = includesId(editor.state);
+    includeID.disabled = false;
+    changeID.disabled = !includeID.checked;
+    idInput.readOnly = false;
+    idApply.disabled = false;
+    idCancel.disabled = false;
   }
 }
-document.getElementById("draft-id-apply").addEventListener("click", () => applyIdentifier(document.getElementById("draft-id").value));
-document.getElementById("draft-id-assign").addEventListener("click", () => applyIdentifier("", "assign_identifier"));
-document.getElementById("draft-id").addEventListener("input", event => { event.target.removeAttribute("aria-invalid"); event.target.setCustomValidity(""); });
-document.getElementById("draft-id").addEventListener("keydown", event => {
-  if (event.key === "Enter" && !event.isComposing) { event.preventDefault(); applyIdentifier(event.target.value); }
+
+includeID.addEventListener("change", () => {
+  applyIdentifier("", "toggle_identifier");
+});
+changeID.addEventListener("click", () => {
+  idInput.value = draftId(editor.state) ?? "";
+  idInput.removeAttribute("aria-invalid");
+  idError.hidden = true;
+  idSettings = settingsPanel.matches(":popover-open") ? { scroll: settingsPanel.scrollTop } : null;
+  if (idSettings) settingsPanel.hidePopover();
+  idDialog.showModal();
+  idInput.focus();
+  idInput.select();
+});
+idDialog.addEventListener("close", () => {
+  if (idSettings && !wideLayout.matches) {
+    settingsPanel.showPopover();
+    settingsPanel.scrollTop = idSettings.scroll;
+  }
+  idSettings = null;
+  changeID.focus({ preventScroll: true });
+});
+idDialog.addEventListener("cancel", event => {
+  if (identifierBusy) event.preventDefault();
+});
+idCancel.addEventListener("click", () => idDialog.close("cancel"));
+idInput.addEventListener("input", () => {
+  idInput.removeAttribute("aria-invalid");
+  idError.hidden = true;
+});
+document.getElementById("draft-id-form").addEventListener("submit", async event => {
+  event.preventDefault();
+  if (identifierBusy) return;
+  if (!validTreestampId(idInput.value)) {
+    showIdentifierError("Enter one or more ASCII letters, digits, dots, underscores, or hyphens.");
+    return;
+  }
+  idError.hidden = true;
+  idInput.removeAttribute("aria-invalid");
+  if (await applyIdentifier(idInput.value)) idDialog.close("apply");
 });
 
 function loadExample(name, { fresh = false, id, state } = {}) {
@@ -987,7 +1038,7 @@ function loadExample(name, { fresh = false, id, state } = {}) {
     if (identity !== null) {
       example.state.source.id = identity;
       example.permalink += `&id=${encodeURIComponent(identity)}`;
-      example.region = example.region.replace("<!-- treestamp:config\n", `<!-- treestamp:config\nid = "${identity}"\n`);
+      if (includesId(example.state)) example.region = example.region.replace("<!-- treestamp:config\n", `<!-- treestamp:config\nid = "${identity}"\n`);
     }
   }
   render(example, true);

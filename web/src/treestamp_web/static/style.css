@@ -478,7 +478,6 @@ kbd { font: inherit; font-family: var(--mono); background: var(--well); border: 
 .check input { accent-color: var(--accent); width: 1.1rem; height: 1.1rem; flex: none; margin: .2rem 0 0; }
 .settings .check { min-height: 2.25rem; padding-block: var(--s1); }
 #show-all { align-self: flex-start; margin: 0 0 0 calc(1.1rem + var(--s2)); }
-.meta-actions { display: flex; align-items: center; gap: var(--s2); flex-wrap: wrap; margin-top: var(--s3); }
 
 /* ---------- stage: document views and project information */
 
@@ -523,12 +522,16 @@ kbd { font: inherit; font-family: var(--mono); background: var(--well); border: 
 .selection-actions { display: flex; gap: var(--s2); padding-left: var(--s2); border-left: 3px solid var(--accent); }
 .editor-toolbar .tree-tools { margin-left: auto; padding-left: var(--s3); border-left: 1px solid var(--rule); }
 .editor-toolbar button { padding-inline: var(--s2); }
-.canvas-caption { min-width: 0; color: var(--ink-secondary); overflow-wrap: anywhere; }
 .tui-short-label { display: none; }
 .tree-tools { display: flex; flex-wrap: wrap; gap: var(--s2); }
 .tree-tools button { padding-inline: var(--s2); }
 #tui-mode[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--ink); }
-#tree-document { font-family: var(--mono); color: var(--ink); }
+.document-metadata { display: grid; gap: var(--s2); min-width: 0; color: var(--ink-secondary); overflow-wrap: anywhere; }
+.document-metadata button { justify-self: start; margin-top: var(--s1); }
+#tree-document, #tree-id { font-family: var(--mono); color: var(--ink); }
+#draft-id { display: block; width: 100%; }
+.id-explanation { margin-top: var(--s4); }
+.id-explanation p { margin-top: var(--s2); }
 .output-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s3); margin-bottom: var(--s3); }
 .output-toolbar select { width: auto; min-width: 11rem; }
 
@@ -794,7 +797,7 @@ pre {
   .repo-links { grid-column: 3; grid-row: 1; }
   .repo-actions { grid-column: 2; grid-row: 1; gap: var(--s1); flex-wrap: nowrap; }
   .repo-actions button, .repo-actions .button-link, .repo-links .icon-button { display: inline-flex; align-items: center; justify-content: center; width: 2.25rem; height: 2.25rem; min-height: 2.25rem; padding: 0; }
-  .canvas-caption, #status { grid-column: 1 / -1; }
+  #status { grid-column: 1 / -1; }
   .stage { flex: 1; min-height: 0; display: flex; flex-direction: column; }
   .stage-head { flex: none; padding: var(--s1) var(--s2); gap: var(--s1); }
   .tabs { gap: var(--s1); }
@@ -820,5 +823,4 @@ pre {
 @media (min-width: 48rem) and (max-width: 63.999rem) {
   .repo-actions button, .repo-actions .button-link { width: auto; gap: var(--s2); padding-inline: var(--s2); }
   .stage-head > #copy, .stage-head > .settings-open { width: auto; padding-inline: var(--s2); }
-  .canvas-caption { display: none; }
 }

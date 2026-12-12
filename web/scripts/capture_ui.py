@@ -267,8 +267,21 @@ def show_named_tree(page: Page) -> None:
 def show_id_metadata(page: Page) -> None:
     page.locator("#tab-editor").click()
     show_settings(page)
-    page.locator("#editor-id-options > summary").click()
-    visible(page, "#draft-id")
+    page.locator("#change-id").scroll_into_view_if_needed()
+    visible(page, "#tree-id")
+
+
+def show_id_dialog(page: Page) -> None:
+    page.locator("#change-id").click()
+    visible(page, "#id-dialog")
+
+
+def show_id_disabled(page: Page) -> None:
+    page.locator("#draft-id-cancel").click()
+    with page.expect_response(lambda response: response.url.endswith("/api/op")):
+        page.locator("#include-id").uncheck()
+    page.locator("#change-id").scroll_into_view_if_needed()
+    visible(page, "#tree-id")
 
 
 def capture_profile(
@@ -313,6 +326,8 @@ def capture_profile(
         ("named-tree", lambda: show_named_tree(page)),
         ("named-markdown", lambda: show_markdown(page)),
         ("id-metadata", lambda: show_id_metadata(page)),
+        ("id-dialog", lambda: show_id_dialog(page)),
+        ("id-disabled", lambda: show_id_disabled(page)),
     ]
     if name == "phone":
         actions.insert(1, ("welcome-narrow", lambda: show_welcome(page, args.url)))

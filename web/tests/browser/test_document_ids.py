@@ -84,9 +84,9 @@ def test_named_source_retains_id_during_reset_export_and_reload(
     page.set_viewport_size({"width": 390, "height": 844})
     page.goto(f"{named_service}/fixture/repo?document={source}&id={identity}")
     expect(page.locator("#rows .row").first).to_be_visible()
-    expect(page.locator("#tree-document")).to_contain_text(identity)
+    open_metadata(page)
+    expect(page.locator("#tree-id")).to_have_text(identity)
     assert captured(page)["source"]["id"] == identity
-    page.locator(".settings-open").click()
     with page.expect_response("**/api/op") as edited:
         page.locator("#align_annotations").uncheck()
     assert edited.value.request.post_data_json["id"] == identity
@@ -135,7 +135,7 @@ def test_source_browser_loads_first_or_requested_id_and_preserves_draft_on_error
     expect(page.locator("#rows .row").first).to_be_visible()
     assert captured(page)["source"]["id"] == "details"
     assert captured(page)["source"]["root"] == "docs"
-    expect(page.locator("#tree-document")).to_contain_text("details")
+    expect(page.locator("#tree-id")).to_have_text("details")
 
 
 def test_source_browser_creates_named_draft_and_rejects_invalid_id(
@@ -155,7 +155,7 @@ def test_source_browser_creates_named_draft_and_rejects_invalid_id(
     state = captured(page)
     assert state["source"]["id"] == "Fresh-tree_2"
     assert state["source"]["document"] == "" and state["baseline"] is None
-    expect(page.locator("#tree-document")).to_contain_text("Fresh-tree_2")
+    expect(page.locator("#tree-id")).to_have_text("Fresh-tree_2")
 
 
 def test_anonymous_first_region_retains_location_through_assignment_and_reload(
@@ -168,9 +168,18 @@ def test_anonymous_first_region_retains_location_through_assignment_and_reload(
     assert state["source"]["region"] == 1
     assert state.get("draft_id", state["source"].get("id")) is None
     open_metadata(page)
-    page.locator("#draft-id-assign").click()
-    expect(page.locator("#draft-id")).to_have_value(re.compile(r"tree-[a-z2-7]{4}"))
+    expect(page.locator("#change-id")).to_be_disabled()
+    toggle_inclusion(page, included=True)
+    expect(page.locator("#tree-id")).to_have_text(re.compile(r"tree-[a-z2-7]{4}"))
     assigned = captured(page)["draft_id"]
+    toggle_inclusion(page, included=False)
+    expect(page.locator("#tree-id")).to_have_text(assigned)
+    page.reload()
+    open_metadata(page)
+    expect(page.locator("#change-id")).to_be_disabled()
+    expect(page.locator("#tree-id")).to_have_text(assigned)
+    toggle_inclusion(page, included=True)
+    expect(page.locator("#tree-id")).to_have_text(assigned)
     assert captured(page)["source"] == state["source"]
     assert "id=" not in urlsplit(page.url).query
     page.reload()
@@ -188,36 +197,64 @@ def test_first_region_load_ignores_damaged_sibling(
 
 
 def open_metadata(page: Page) -> None:
-    if page.locator(".settings-open").is_visible():
+    page.wait_for_function("() => location.hash.startsWith('#s=')")
+    expect(page.locator("#rows .row").first).to_be_visible()
+    if (
+        page.locator(".settings-open").is_visible()
+        and not page.locator("#settings").is_visible()
+    ):
         page.locator(".settings-open").click()
-    if not page.locator("#editor-id-options[open]").count():
-        page.locator("#editor-id-options > summary").click()
 
 
-def test_loaded_identity_can_be_renamed_cleared_discarded_and_exported(
+def toggle_inclusion(page: Page, *, included: bool) -> None:
+    with page.expect_response("**/api/op") as response:
+        page.locator("#include-id").set_checked(included)
+    assert response.value.ok
+    expect(page.locator("#include-id")).to_be_enabled()
+    if included:
+        expect(page.locator("#include-id")).to_be_checked()
+    else:
+        expect(page.locator("#include-id")).not_to_be_checked()
+
+
+def open_id_dialog(page: Page) -> None:
+    open_metadata(page)
+    page.locator("#change-id").click()
+    expect(page.locator("#draft-id")).to_be_focused()
+
+
+def test_loaded_identity_can_be_renamed_excluded_discarded_and_exported(
     page: Page, named_service: str
 ) -> None:
     page.goto(f"{named_service}/fixture/repo?document=multiple.md&id=overview")
     expect(page.locator("#workspace")).to_be_visible()
     source = captured(page)["source"]
-    open_metadata(page)
+    open_id_dialog(page)
     page.locator("#draft-id").fill("details")
     page.locator("#draft-id-apply").click()
-    expect(page.locator("#draft-id")).to_have_value("overview")
+    expect(page.locator("#draft-id-error")).to_be_focused()
+    expect(page.locator("#tree-id")).to_have_text("overview")
     assert captured(page)["source"] == source
     page.locator("#draft-id").fill("renamed_" + "x" * 80)
     page.locator("#draft-id-apply").click()
-    expect(page.locator("#tree-document")).to_contain_text("renamed_")
+    expect(page.locator("#tree-id")).to_contain_text("renamed_")
     assert captured(page)["source"] == source
-    assert captured(page)["draft_id"].startswith("renamed_")
+    renamed = captured(page)["draft_id"]
+    assert renamed.startswith("renamed_")
     assert "renamed_" not in urlsplit(page.url).query
     page.reload()
-    expect(page.locator("#tree-document")).to_contain_text("renamed_")
     open_metadata(page)
-    page.locator("#draft-id").fill("")
-    page.locator("#draft-id-apply").click()
-    expect(page.locator("#draft-id-assign")).to_be_visible()
-    assert captured(page)["draft_id"] is None
+    expect(page.locator("#tree-id")).to_contain_text("renamed_")
+    open_metadata(page)
+    toggle_inclusion(page, included=False)
+    expect(page.locator("#change-id")).to_be_disabled()
+    expect(page.locator("#tree-id")).to_have_text(renamed)
+    assert captured(page)["draft_id"] == renamed
+    assert captured(page)["include_id"] is False
+    page.reload()
+    open_metadata(page)
+    expect(page.locator("#include-id")).not_to_be_checked()
+    expect(page.locator("#tree-id")).to_have_text(renamed)
     page.locator("#tab-stamp").click()
     page.locator("#output-format").select_option("svg")
     expect(page.locator("#svg-download")).to_be_enabled()
@@ -226,10 +263,21 @@ def test_loaded_identity_can_be_renamed_cleared_discarded_and_exported(
     assert parse_svg(download.value.path().read_bytes()).document.id is None
     page.locator("#tab-editor").click()
     open_metadata(page)
+    toggle_inclusion(page, included=True)
+    expect(page.locator("#tree-id")).to_have_text(renamed)
+    page.locator("#tab-stamp").click()
+    page.locator("#output-format").select_option("svg")
+    expect(page.locator("#svg-download")).to_be_enabled()
+    with page.expect_download() as download:
+        page.locator("#svg-download").click()
+    assert parse_svg(download.value.path().read_bytes()).document.id == renamed
+    page.locator("#tab-editor").click()
+    open_metadata(page)
     page.locator("#reset-tree").click()
     page.locator("#reset-confirm").click()
     expect(page.locator("#reset-dialog")).to_be_hidden()
-    expect(page.locator("#draft-id")).to_have_value("overview")
+    expect(page.locator("#tree-id")).to_have_text("overview")
+    expect(page.locator("#include-id")).to_be_checked()
     assert captured(page)["source"] == source
 
 
@@ -266,5 +314,103 @@ def test_creation_retry_reuses_generated_id_and_anonymous_assignment_is_explicit
     expect(page.locator("#workspace")).to_be_visible()
     assert captured(page).get("draft_id", captured(page)["source"].get("id")) is None
     open_metadata(page)
-    page.locator("#draft-id-assign").click()
-    expect(page.locator("#draft-id")).to_have_value(re.compile(r"tree-[a-z2-7]{4}"))
+    expect(page.locator("#change-id")).to_be_disabled()
+    page.locator("#include-id").check()
+    expect(page.locator("#tree-id")).to_have_text(re.compile(r"tree-[a-z2-7]{4}"))
+
+
+@pytest.mark.parametrize("width", [390, 1280])
+def test_id_dialog_validates_and_cancels_without_mutating_metadata(
+    page: Page, named_service: str, width: int
+) -> None:
+    page.set_viewport_size({"width": width, "height": 844})
+    page.goto(f"{named_service}/fixture/repo?document=multiple.md&id=overview")
+    expect(page.locator("#workspace")).to_be_visible()
+    before = captured(page)
+    operations = []
+    page.on(
+        "request",
+        lambda request: (
+            operations.append(request) if request.url.endswith("/api/op") else None
+        ),
+    )
+    open_id_dialog(page)
+    for invalid in ("", "has spaces", "é"):
+        page.locator("#draft-id").fill(invalid)
+        page.locator("#draft-id-apply").click()
+        expect(page.locator("#draft-id-error")).to_be_focused()
+        expect(page.locator("#draft-id")).to_have_attribute("aria-invalid", "true")
+    page.locator("#draft-id").fill("uncommitted")
+    page.keyboard.press("Escape")
+    expect(page.locator("#id-dialog")).to_be_hidden()
+    expect(page.locator("#change-id")).to_be_focused()
+    expect(page.locator("#tree-id")).to_have_text("overview")
+    assert captured(page) == before and not operations
+    page.locator("#change-id").click()
+    expect(page.locator("#draft-id")).to_have_value("overview")
+    page.locator("#draft-id-cancel").click()
+    expect(page.locator("#change-id")).to_be_focused()
+    assert not operations
+
+
+def test_include_id_failure_rolls_back_and_reinclusion_retains_id(
+    page: Page, named_service: str
+) -> None:
+    page.goto(f"{named_service}/fixture/repo?document=multiple.md&id=overview")
+    expect(page.locator("#workspace")).to_be_visible()
+    source = captured(page)["source"]
+    open_metadata(page)
+    pending = []
+    page.route("**/api/op", lambda route: pending.append(route))
+    with page.expect_request("**/api/op"):
+        page.locator("#include-id").uncheck()
+    expect(page.locator("#include-id")).to_be_disabled()
+    expect(page.locator("#change-id")).to_be_disabled()
+    pending[0].fulfill(status=503, json={"error": {"message": "Try again"}})
+    expect(page.locator("#include-id")).to_be_checked()
+    expect(page.locator("#change-id")).to_be_enabled()
+    expect(page.locator("#tree-id")).to_have_text("overview")
+    page.unroute("**/api/op")
+    toggle_inclusion(page, included=False)
+    expect(page.locator("#tree-id")).to_have_text("overview")
+    toggle_inclusion(page, included=True)
+    expect(page.locator("#tree-id")).to_have_text("overview")
+    assert captured(page)["source"] == source
+
+
+def test_id_dialog_locks_cancellation_during_save_and_focuses_server_error(
+    page: Page, named_service: str
+) -> None:
+    page.goto(f"{named_service}/fixture/repo?document=multiple.md&id=overview")
+    expect(page.locator("#workspace")).to_be_visible()
+    open_id_dialog(page)
+    pending = []
+    page.route("**/api/op", lambda route: pending.append(route))
+    page.locator("#draft-id").fill("replacement")
+    with page.expect_request("**/api/op"):
+        page.locator("#draft-id-apply").click()
+    expect(page.locator("#draft-id-cancel")).to_be_disabled()
+    expect(page.locator("#draft-id-apply")).to_be_disabled()
+    page.keyboard.press("Escape")
+    expect(page.locator("#id-dialog")).to_be_visible()
+    pending[0].fulfill(status=503, json={"error": {"message": "Try again"}})
+    expect(page.locator("#draft-id-error")).to_be_focused()
+    expect(page.locator("#draft-id")).to_have_value("replacement")
+    expect(page.locator("#draft-id-cancel")).to_be_enabled()
+    page.locator("#draft-id-cancel").click()
+    expect(page.locator("#tree-id")).to_have_text("overview")
+
+
+def test_id_dialog_resize_keeps_desktop_settings_out_of_top_layer(
+    page: Page, named_service: str
+) -> None:
+    page.set_viewport_size({"width": 390, "height": 844})
+    page.goto(f"{named_service}/fixture/repo?document=multiple.md&id=overview")
+    expect(page.locator("#workspace")).to_be_visible()
+    open_id_dialog(page)
+    page.set_viewport_size({"width": 1280, "height": 844})
+    page.locator("#draft-id-cancel").click()
+    expect(page.locator("#change-id")).to_be_focused()
+    assert not page.locator("#settings").evaluate(
+        "panel => panel.matches(':popover-open')"
+    )

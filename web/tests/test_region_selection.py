@@ -135,7 +135,7 @@ def test_generated_defaults_deliberate_anonymity_and_old_states(repo: Repo) -> N
         parse_preview_body({"url": "o/r", "id": "x", "no_id": True})
 
 
-def test_explicit_assignment_retries_known_collisions_before_changing_draft(
+def test_first_inclusion_retries_known_collisions_before_changing_draft(
     repo: Repo, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from treestamp import document_regions
@@ -150,7 +150,7 @@ def test_explicit_assignment_retries_known_collisions_before_changing_draft(
         return next(values)
 
     monkeypatch.setattr(document_regions.secrets, "randbits", random_bits)
-    assigned = op(service, opened, "assign_identifier")
+    assigned = op(service, opened, "toggle_identifier")
     assert parse_document(assigned.region.encode()).id == "tree-aaab"
     assert len(calls) == 2
     assert assigned.state["source"] == opened.state["source"]

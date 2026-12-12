@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import {
   MAX_STATE_DEPTH, addressFor, isDisplayableSession, capturedValues, decodeState, encodeState, entryErrorText, hintFor, pathKey, displayPath,
   opBody, parseRoute, previewParams, preparePreview, regionSegments,
-  rowName, rowSuffix, settingsFromValues, sourceSelection, sourceQueryMatches, treeNavigation, valuesFromQuery, valuesFromSettings, validTreestampId, generateTreestampId, draftId, isPristineExampleState,
+  rowName, rowSuffix, settingsFromValues, sourceSelection, sourceQueryMatches, treeNavigation, valuesFromQuery, valuesFromSettings, validTreestampId, generateTreestampId, draftId, includesId, isPristineExampleState,
 } from "../../src/treestamp_web/static/logic.js";
 
 const values = { style: "unicode", show_counts: true, root: " src ", document: "" };
@@ -261,12 +261,32 @@ test("short generated IDs use controlled random bytes and document metadata stay
   assert.equal(draftId({ source: {} }), null);
 });
 
+test("ID inclusion is independent of the retained metadata value", async () => {
+  const { EXAMPLES } = await import("../../src/treestamp_web/static/example.js");
+  const state = structuredClone(Object.values(EXAMPLES)[0].state);
+  state.draft_id = "retained";
+  assert.equal(includesId(state), true);
+  state.include_id = false;
+  assert.equal(includesId(state), false);
+  assert.equal(draftId(state), "retained");
+  assert.equal(isDisplayableSession(state), true);
+  state.include_id = true;
+  assert.equal(includesId(state), true);
+  assert.equal(draftId(state), "retained");
+  for (const invalid of [null, 0, "false"]) {
+    assert.equal(isDisplayableSession({ ...state, include_id: invalid }), false);
+  }
+  assert.equal(isDisplayableSession({ ...state, draft_id: null }), false);
+  assert.equal(includesId({ source: {} }), false);
+});
+
 test("pristine example recognition normalizes only ID metadata without changing captured state", async () => {
   const { EXAMPLES } = await import("../../src/treestamp_web/static/example.js");
   const bundled = Object.values(EXAMPLES)[0].state;
   const saved = structuredClone(bundled);
   saved.source.id = "tree-abcd";
   saved.draft_id = saved.initial_id = saved.source.id;
+  saved.include_id = true;
   const before = structuredClone(saved);
   assert.equal(isPristineExampleState(saved, bundled), true);
   assert.equal(isPristineExampleState(bundled, bundled), true);
@@ -280,6 +300,7 @@ test("pristine example recognition normalizes only ID metadata without changing 
     state => { state.draft_id = "renamed"; },
     state => { state.draft_id = null; },
     state => { state.initial_id = null; },
+    state => { state.include_id = false; },
     state => { state.curation.settings.style = "ascii"; },
     state => { state.curation.annotations[0].text += " edited"; },
     state => { state.initial_curation.hidden = []; },

@@ -67,6 +67,20 @@ def _validate_source_identity(
         raise MarkerError("source region requires a positive index and loaded baseline")
 
 
+def _identifier_metadata(
+    data: Mapping[str, object], source: Mapping[str, object]
+) -> tuple[str | None, str | None, bool]:
+    opening_id = validate_treestamp_id(source.get("id"))
+    draft_id = validate_treestamp_id(data.get("draft_id", opening_id))
+    initial_id = validate_treestamp_id(data.get("initial_id", opening_id))
+    include_id = data.get("include_id", draft_id is not None)
+    if type(include_id) is not bool or include_id and draft_id is None:
+        raise MarkerError("included id requires a retained identifier")
+    if initial_id != opening_id:
+        raise MarkerError("initial id does not match the opening source")
+    return draft_id, initial_id, include_id
+
+
 @dataclass(frozen=True)
 class Envelope:
     curation: SessionState
@@ -78,6 +92,7 @@ class Envelope:
     svg_appearance: SvgAppearance | None = None
     draft_id: str | None = None
     initial_id: str | None = None
+    include_id: bool = False
 
     def to_dict(self) -> dict[str, object]:
         return {
@@ -105,6 +120,11 @@ class Envelope:
                 or self.initial_id != self.source.get("id")
                 else {}
             ),
+            **(
+                {"include_id": self.include_id}
+                if self.include_id != (self.draft_id is not None)
+                else {}
+            ),
         }
 
     @classmethod
@@ -112,7 +132,13 @@ class Envelope:
         if (
             not isinstance(data, dict)
             or set(data)
-            - {"initial_curation", "svg_appearance", "draft_id", "initial_id"}
+            - {
+                "initial_curation",
+                "svg_appearance",
+                "draft_id",
+                "initial_id",
+                "include_id",
+            }
             != {"version", "curation", "source", "baseline", "generation", "revision"}
             or data["version"] != 1
         ):
@@ -130,11 +156,7 @@ class Envelope:
             )
             baseline_artifact = parse_artifact(decoded) if decoded is not None else None
             _validate_source_identity(source, baseline_artifact)
-            opening_id = validate_treestamp_id(source.get("id"))
-            draft_id = validate_treestamp_id(data.get("draft_id", opening_id))
-            initial_id = validate_treestamp_id(data.get("initial_id", opening_id))
-            if initial_id != opening_id:
-                raise MarkerError("initial id does not match the opening source")
+            draft_id, initial_id, include_id = _identifier_metadata(data, source)
             if appearance is not None and (
                 baseline_artifact is None or baseline_artifact.format != "svg"
             ):
@@ -159,4 +181,5 @@ class Envelope:
             appearance,
             draft_id,
             initial_id,
+            include_id,
         )

@@ -12,6 +12,10 @@ export function draftId(state) {
   return Object.hasOwn(state, "draft_id") ? state.draft_id : state.source?.id ?? null;
 }
 
+export function includesId(state) {
+  return state.include_id ?? (draftId(state) !== null);
+}
+
 export function sourceQueryMatches(query, source) {
   return (query.get("id") ?? undefined) === source.id;
 }
@@ -165,6 +169,8 @@ export function isDisplayableSession(saved) {
     && (source.id === undefined || validTreestampId(source.id))
     && (source.region === undefined || Number.isSafeInteger(source.region) && source.region > 0)
     && ["draft_id", "initial_id"].every(key => saved[key] === undefined || saved[key] === null || validTreestampId(saved[key]))
+    && (saved.include_id === undefined || typeof saved.include_id === "boolean")
+    && (!includesId(saved) || draftId(saved) !== null)
     && validSettings(saved.curation?.settings));
 }
 
@@ -172,12 +178,13 @@ export function isPristineExampleState(saved, bundled) {
   if (!isDisplayableSession(saved)) return false;
   const opening = saved.source.id ?? null;
   const initial = Object.hasOwn(saved, "initial_id") ? saved.initial_id : opening;
-  if (draftId(saved) !== opening || initial !== opening) return false;
+  if (draftId(saved) !== opening || initial !== opening || includesId(saved) !== (opening !== null)) return false;
   const comparable = state => {
     const value = structuredClone(state);
     delete value.source.id;
     delete value.draft_id;
     delete value.initial_id;
+    delete value.include_id;
     return JSON.stringify(value, (_key, item) => item && typeof item === "object" && !Array.isArray(item)
       ? Object.fromEntries(Object.entries(item).sort(([a], [b]) => a.localeCompare(b))) : item);
   };

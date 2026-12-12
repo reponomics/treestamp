@@ -65,6 +65,16 @@ test("anonymous region locators remain fixed while the draft ID changes or clear
   assert.equal(readDraft(storage).address, cleared);
 });
 
+test("a session keeps its ID while excluding it from exported config", () => {
+  const storage = memoryStorage();
+  const state = capturedState();
+  state.draft_id = "retained";
+  state.include_id = false;
+  const excluded = address("pallets", "flask", ".", state);
+  assert.equal(saveDraft(excluded, storage), true);
+  assert.equal(readDraft(storage).address, excluded);
+});
+
 test("returning to the app or the matching bare repository restores the current draft", () => {
   const storage = memoryStorage();
   saveDraft(address(), storage);
