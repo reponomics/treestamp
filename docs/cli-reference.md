@@ -8,7 +8,7 @@ treestamp new [DIRECTORY] [--print]
 treestamp load [DOCUMENT] [--print]
 treestamp check [DOCUMENT]
 treestamp update [DOCUMENT] [--skip-notes-transfer]
-treestamp export [--load DOCUMENT] --format svg (--stdout | --output PATH) [--theme adaptive|light|dark] [--replace]
+treestamp export [--load DOCUMENT] --format svg (--stdout | --output PATH) [--theme adaptive|light|dark] [--icons | --no-icons] [--replace]
 treestamp export [--load DOCUMENT] --format markdown --stdout
 treestamp help [COMMAND]
 treestamp --version
@@ -51,7 +51,7 @@ Press `Ctrl+P` or click the header menu to search editor commands or change the 
 | `c`, `s`, `t` | Toggle counts, cycle Unicode/ASCII/ASCII `+--` style, toggle attribution footer |
 | `A` | Align annotations in generated text and SVG output |
 | `w` | Insert a new treestamp into a document, or write back to the loaded Markdown or SVG document |
-| `e` | Choose an SVG theme, save or copy, then optionally insert an image |
+| `e` | Choose SVG theme and file-type icons, save or copy, then optionally insert an image |
 | `v`, `y`, `p` | Preview text, copy Markdown, print Markdown and exit |
 | `?`, `q` / Escape | Help, quit |
 
@@ -109,7 +109,7 @@ treestamp check assets/treestamp.svg
 treestamp update assets/treestamp.svg
 ```
 
-`export` loads and reconciles the source against the staged index, then produces a separate artifact. With no `--load`, it uses cwd’s README when available, otherwise a new tree rooted at cwd. Choose `--stdout` explicitly, or use `--output` with a repository-relative `.svg` path whose parent already exists. Existing destinations require `--replace`; the loaded source is never a valid export destination. Use `update` or TUI Write for that. `--theme` selects `adaptive`, `light`, or `dark`. Adaptive embeds both ink colors in one transparent SVG and selects them with an internal `prefers-color-scheme` media query. Without `--theme`, loaded SVG appearance is retained and other inputs use Adaptive. Markdown export supports stdout only, for manual insertion into a document. Exporting does not alter the loaded source. If refreshing would omit unmatched notes, export stops before producing output. Use `treestamp load DOCUMENT` to transfer notes and write the result first, or explicitly omit them with `treestamp update DOCUMENT --skip-notes-transfer` before exporting.
+`export` loads and reconciles the source against the staged index, then produces a separate artifact. With no `--load`, it uses cwd’s README when available, otherwise a new tree rooted at cwd. Choose `--stdout` explicitly, or use `--output` with a repository-relative `.svg` path whose parent already exists. Existing destinations require `--replace`; the loaded source is never a valid export destination. Use `update` or TUI Write for that. `--theme` selects `adaptive`, `light`, or `dark`. Adaptive embeds both ink colors in one transparent SVG and selects them with an internal `prefers-color-scheme` media query. Without `--theme`, loaded SVG theme is retained and other inputs use Adaptive. `--icons` enables built-in file-type symbols; `--no-icons` disables them. Omitting both retains a loaded SVG’s choice and defaults to no icons for other inputs. Markdown export supports stdout only, for manual insertion into a document. Exporting does not alter the loaded source. If refreshing would omit unmatched notes, export stops before producing output. Use `treestamp load DOCUMENT` to transfer notes and write the result first, or explicitly omit them with `treestamp update DOCUMENT --skip-notes-transfer` before exporting.
 
 For command-line exports, save the SVG in the repository and add its README reference manually, or use the terminal editor’s Export SVG flow:
 

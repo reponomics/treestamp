@@ -45,7 +45,7 @@ def test_keyboard_guided_export_stages_current_svg_and_inserts_image(
     async def journey() -> None:
         app = TreestampApp(editor)
         async with app.run_test(size=(60, 16)) as pilot:
-            await press(pilot, "e", "tab", "tab", "enter")
+            await press(pilot, "e", "tab", "space", "tab", "tab", "enter")
             assert isinstance(app.screen, SvgExportScreen)
             assert app.screen.query_one("#svg-action-step").display
             await press(pilot, "enter")
@@ -55,6 +55,7 @@ def test_keyboard_guided_export_stages_current_svg_and_inserts_image(
             await press(pilot, "enter")
             assert isinstance(app.screen, StageSvgScreen)
             first_saved = repo.read_bytes(svg)
+            assert parse_artifact(first_saved).appearance.icons
             draft = editor.document()
             await press(pilot, "enter")
             assert isinstance(app.screen, UpdateSvgScreen)

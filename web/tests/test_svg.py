@@ -28,7 +28,7 @@ from .test_preview import op, preview, service_for
 
 
 def svg_source(
-    repo: Repo, *, root: str = ".", theme: str = "dark"
+    repo: Repo, *, root: str = ".", theme: str = "dark", icons: bool = False
 ) -> tuple[FakeGitHub, bytes]:
     repo.write("src/main.py")
     repo.write("src/private.py")
@@ -42,7 +42,7 @@ def svg_source(
     document = Document(
         session.printed_tree(), session.settings, session.saved_hidden()
     )
-    content = render_svg(document, SvgAppearance(theme=theme)).encode()
+    content = render_svg(document, SvgAppearance(theme=theme, icons=icons)).encode()
     (repo.path / "assets/tree.svg").write_bytes(content)
     repo.commit()
     return FakeGitHub(LocalRepository(repo.path)), content
@@ -60,13 +60,17 @@ def export_body(region: str | None = None, **overrides: object) -> dict[str, obj
 
 
 @pytest.mark.parametrize("theme", ["adaptive", "light", "dark"])
-def test_svg_load_is_clean_and_state_has_metadata_only(repo: Repo, theme: str) -> None:
-    fake, original = svg_source(repo, theme=theme)
+@pytest.mark.parametrize("icons", [False, True])
+def test_svg_load_is_clean_and_state_has_metadata_only(
+    repo: Repo, theme: str, icons: bool
+) -> None:
+    fake, original = svg_source(repo, theme=theme, icons=icons)
     service, client = service_for(fake)
     opened = preview(service, document="assets/tree.svg")
     assert opened.loaded and not opened.dirty
     assert opened.source_format == "svg"
-    assert opened.svg_appearance == SvgAppearance(theme=theme)
+    assert opened.svg_appearance == SvgAppearance(theme=theme, icons=icons)
+    assert opened.state["svg_appearance"]["icons"] is icons
     assert opened.notice == SVG_NOTICE
     baseline = base64.b64decode(opened.state["baseline"])
     assert (
@@ -84,7 +88,7 @@ def test_svg_load_is_clean_and_state_has_metadata_only(repo: Repo, theme: str) -
 
 
 def test_svg_baseline_is_normalized_and_appearance_can_be_recovered(repo: Repo) -> None:
-    fake, original = svg_source(repo)
+    fake, original = svg_source(repo, icons=True)
     service, _ = service_for(fake)
     opened = preview(service, document="assets/tree.svg")
     state = deepcopy(opened.state)
@@ -112,20 +116,24 @@ def test_svg_dirty_comparison_uses_decoded_baseline_without_original(
 
 
 @pytest.mark.parametrize("theme", ["adaptive", "dark"])
+@pytest.mark.parametrize("icons", [False, True])
 def test_svg_annotation_and_appearance_reset_keep_source_baseline(
-    repo: Repo, theme: str
+    repo: Repo, theme: str, icons: bool
 ) -> None:
-    fake, original = svg_source(repo, theme=theme)
+    fake, original = svg_source(repo, theme=theme, icons=icons)
     service, _ = service_for(fake)
     opened = preview(service, document="assets/tree.svg")
     edited = op(service, opened, "annotate", "src/main.py", "Edited")
     assert edited.dirty and edited.state["baseline"] == opened.state["baseline"]
     edited.state["svg_appearance"]["theme"] = "light"
+    edited.state["svg_appearance"]["icons"] = not icons
     presented = op(service, edited, "present")
     assert presented.dirty and presented.svg_appearance.theme == "light"
+    assert presented.svg_appearance.icons is not icons
     reset = op(service, presented, "reset")
     assert not reset.dirty and reset.region == opened.region
     assert reset.svg_appearance.theme == theme
+    assert reset.svg_appearance.icons is icons
     assert reset.document == "assets/tree.svg"
     assert (repo.path / "assets/tree.svg").read_bytes() == original
 
@@ -231,6 +239,9 @@ def test_malformed_svg_is_rejected_without_new_session(
         {"style": "continuous", "theme": "pink"},
         {"style": [], "theme": "light"},
         {"style": "continuous", "theme": "light", "url": "https://example.com"},
+        {"style": "continuous", "theme": "light", "icons": "true"},
+        {"style": "continuous", "theme": "light", "icons": 1},
+        {"style": "continuous", "theme": "light", "icons": None},
     ],
 )
 def test_invalid_svg_appearance_does_not_change_state(
@@ -241,7 +252,7 @@ def test_invalid_svg_appearance_does_not_change_state(
     opened = preview(service, document="assets/tree.svg")
     invalid = deepcopy(opened.state)
     invalid["svg_appearance"] = appearance
-    with pytest.raises(PreviewError, match="appearance|style|theme"):
+    with pytest.raises(PreviewError, match="appearance|style|theme|icons"):
         op(service, replace(opened, state=invalid), "present")
     assert not op(service, opened, "restore").dirty
 
@@ -255,15 +266,18 @@ def test_svg_source_appearance_is_invalid_for_markdown_state(
         Envelope.from_dict(state)
 
 
+@pytest.mark.parametrize("icons", [False, True])
 def test_export_matches_core_without_session_or_source_change(
-    client: TestClient,
+    client: TestClient, icons: bool
 ) -> None:
     opened = client.get("/api/preview", params={"url": "o/r"}).json()
     before = deepcopy(opened)
-    body = export_body(opened["region"])
+    body = export_body(opened["region"], icons=icons)
     response = client.post("/api/export/svg", json=body)
     assert response.status_code == 200, response.text
-    expected = render_svg_variants(parse_document(opened["region"].encode()))
+    expected = render_svg_variants(
+        parse_document(opened["region"].encode()), icons=icons
+    )
     assert response.json() == {"variants": expected}
     assert response.headers["cache-control"] == "no-store"
     assert opened == before
@@ -301,6 +315,9 @@ def test_examples_export_without_acquiring_a_repository(
         {"region": 5},
         {"text_style": "list"},
         {"show_counts": 1},
+        {"icons": 1},
+        {"icons": None},
+        {"icons": "true"},
         {"region": "unmarked"},
         {"region": "\ud800"},
         {"region": "x" * (256 * 1024 + 1)},
@@ -338,6 +355,17 @@ def test_export_preserves_unobservable_text_preferences(
     artifact = parse_svg(response.json()["variants"]["adaptive"].encode())
     assert artifact.document.settings.style == text_style
     assert not artifact.document.settings.show_counts
+
+
+def test_appearance_without_icons_defaults_off(repo: Repo) -> None:
+    fake, _ = svg_source(repo)
+    service, _ = service_for(fake)
+    opened = preview(service, document="assets/tree.svg")
+    state = deepcopy(opened.state)
+    state["svg_appearance"].pop("icons")
+    restored = op(service, replace(opened, state=state), "restore")
+    assert restored.svg_appearance == opened.svg_appearance
+    assert not restored.svg_appearance.icons
 
 
 def test_export_has_independent_body_bound_limiter_and_no_affinity(

@@ -79,6 +79,8 @@ def test_export_file_requires_explicit_replacement_and_leaves_source(repo):
         ("--format", "svg", "--output", "missing/tree.svg"),
         ("--format", "markdown", "--output", "new.md"),
         ("--format", "markdown", "--stdout", "--theme", "dark"),
+        ("--format", "markdown", "--stdout", "--icons"),
+        ("--format", "markdown", "--stdout", "--no-icons"),
         ("--format", "svg", "--stdout", "--replace"),
     ],
 )
@@ -89,6 +91,24 @@ def test_invalid_export_does_not_write(repo, options):
     assert code == 2 and error and not output
     assert source.read_bytes() == original
     assert not (repo.path / "new.md").exists()
+
+
+@pytest.mark.parametrize("saved_icons", [False, True])
+@pytest.mark.parametrize("option", [None, "--icons", "--no-icons"])
+def test_export_retains_or_overrides_source_icon_preference(repo, saved_icons, option):
+    source = stamp(repo)
+    document = parse_document(source.read_bytes())
+    appearance = SvgAppearance(icons=saved_icons)
+    saved = render_svg(document, appearance)
+    repo.write("tree.svg", saved)
+    args = ["export", "--load", "tree.svg", "--format", "svg", "--stdout"]
+    if option is not None:
+        args.append(option)
+    code, output, error = run_cli(*args)
+    assert code == 0 and not error
+    expected = saved_icons if option is None else option == "--icons"
+    assert parse_svg(output.encode()).appearance.icons is expected
+    assert repo.read("tree.svg") == saved
 
 
 def test_loaded_svg_cannot_export_over_itself_and_manual_drawing_is_dirty(repo):

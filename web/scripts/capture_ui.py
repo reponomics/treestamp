@@ -169,6 +169,11 @@ def show_plus_markdown(page: Page) -> None:
     visible(page, "#stamp-panel")
 
 
+def show_svg_icons(page: Page) -> None:
+    page.locator("#svg-icons").check()
+    visible(page, "#svg-image")
+
+
 def show_info(page: Page) -> None:
     page.locator("#tab-info").click()
     visible(page, "#info-panel")
@@ -276,6 +281,7 @@ def capture_profile(
         ("aligned-editor", lambda: page.locator("#tab-editor").click()),
         ("plus-markdown", lambda: show_plus_markdown(page)),
         ("svg", lambda: show_svg(page)),
+        ("svg-icons", lambda: show_svg_icons(page)),
         ("info", lambda: show_info(page)),
         ("returning-entry", lambda: show_return(page)),
         ("picker-folder", lambda: show_picker(page, args.repo)),

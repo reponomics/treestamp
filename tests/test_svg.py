@@ -115,7 +115,8 @@ def test_unknown_visual_style_falls_back_without_losing_data() -> None:
 def test_second_style_reuses_metadata_and_serializer(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    def second(document: Document) -> Layout:
+    def second(document: Document, icons: bool) -> Layout:
+        assert not icons
         return Layout(300, 100, (TextRun(24, 40, document.tree.annotation),), ())
 
     monkeypatch.setitem(LAYOUT_STYLES, "test-alternate", second)
@@ -312,7 +313,7 @@ def test_variant_bundle_prepares_payload_and_layout_once(monkeypatch) -> None:
     preparation.assert_called_once_with(document)
     parsing.assert_called_once()
     encoding.assert_called_once()
-    layout.assert_called_once_with(document)
+    layout.assert_called_once_with(document, False)
 
 
 def test_variant_bundle_uses_registered_layout_and_rejects_unknown_style(
@@ -320,7 +321,8 @@ def test_variant_bundle_uses_registered_layout_and_rejects_unknown_style(
 ) -> None:
     from treestamp.svg import render_svg_variants
 
-    def alternate(document: Document) -> Layout:
+    def alternate(document: Document, icons: bool) -> Layout:
+        assert not icons
         return Layout(500, 120, (TextRun(30, 60, document.tree.annotation),), ())
 
     monkeypatch.setitem(LAYOUT_STYLES, "alternate", alternate)

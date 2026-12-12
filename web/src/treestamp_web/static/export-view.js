@@ -85,6 +85,7 @@ export class ExportView {
     this.waitForEdits = waitForEdits;
     this.output = document.getElementById("output-format");
     this.theme = document.getElementById("svg-theme");
+    this.icons = document.getElementById("svg-icons");
     this.image = document.getElementById("svg-image");
     this.preview = document.getElementById("svg-preview");
     this.status = document.getElementById("svg-status");
@@ -101,6 +102,10 @@ export class ExportView {
       if (this.output.value === "svg" && this.visible) this.prepare();
     });
     this.theme.addEventListener("change", () => this.display());
+    this.icons.addEventListener("change", () => {
+      this.invalidate();
+      if (this.output.value === "svg" && this.visible) this.prepare();
+    });
     this.retry.addEventListener("click", () => this.prepare());
     this.copy.addEventListener("click", () => this.deliver("copy"));
     this.download.addEventListener("click", () => this.deliver("download"));
@@ -131,6 +136,7 @@ export class ExportView {
     this.invalidate();
     this.output.value = "markdown";
     this.theme.value = this.initialAppearance?.theme || "adaptive";
+    this.icons.checked = Boolean(this.initialAppearance?.icons);
     this.preview.dataset.theme = this.theme.value;
     this.setActualSize(false);
   }
@@ -192,7 +198,7 @@ export class ExportView {
     const editor = this.getEditor();
     if (!editor?.region || this.operation !== operation) return null;
     const settings = editor.state.curation.settings;
-    const body = JSON.stringify({ region: editor.region, text_style: settings.style, show_counts: settings.show_counts, style: this.initialAppearance?.style || "continuous" });
+    const body = JSON.stringify({ region: editor.region, text_style: settings.style, show_counts: settings.show_counts, style: this.initialAppearance?.style || "continuous", icons: this.icons.checked });
     return { editor, body };
   }
 

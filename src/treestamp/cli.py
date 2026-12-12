@@ -119,6 +119,12 @@ def _export_parser(
         help="SVG appearance (default: retained, or adaptive)",
     )
     child.add_argument(
+        "--icons",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="include file-type icons in SVG (default: retained, or disabled)",
+    )
+    child.add_argument(
         "--replace",
         action="store_true",
         help="allow replacing a different existing .svg file",
@@ -180,14 +186,20 @@ def _maintain(args: argparse.Namespace) -> int:
     return 0
 
 
-def _export(args: argparse.Namespace) -> int:
-    if args.format == "markdown" and (args.output or args.theme):
+def _validate_export_options(args: argparse.Namespace) -> None:
+    if args.format == "markdown" and (
+        args.output or args.theme or args.icons is not None
+    ):
         raise MarkerError(
-            "Markdown export uses --stdout without --theme; "
+            "Markdown export uses --stdout without SVG appearance options; "
             "insert the region into your document manually"
         )
     if args.replace and not args.output:
         raise MarkerError("--replace requires --output")
+
+
+def _export(args: argparse.Namespace) -> int:
+    _validate_export_options(args)
     source = read_source(args.load, allow_absent=args.load is None)
     editor = source.editor() if source.document is not None else new_editor(None)
     reconciliation = editor.state.reconciliation
@@ -203,6 +215,8 @@ def _export(args: argparse.Namespace) -> int:
     appearance = editor.state.svg_appearance
     if args.theme:
         appearance = replace(appearance, theme=args.theme)
+    if args.icons is not None:
+        appearance = replace(appearance, icons=args.icons)
     if args.stdout:
         _emit(render_svg(editor.document(), appearance))
         return 0
