@@ -1,5 +1,14 @@
 # Changelog
 
+## [2.2.0](https://github.com/reponomics/treestamp/compare/v2.1.0...v2.2.0) (2026-12-12)
+
+
+### Features
+
+* add file + folder icons to SVG export ([#88](https://github.com/reponomics/treestamp/issues/88)) ([316e7da](https://github.com/reponomics/treestamp/commit/316e7da692da555565ca94c7a1227dee62237933))
+* add plus-branch ASCII text style ([#87](https://github.com/reponomics/treestamp/issues/87)) ([d178a3e](https://github.com/reponomics/treestamp/commit/d178a3ef0c46ba29615c52e46166e10930df14fd))
+* align treestamp annotations ([#85](https://github.com/reponomics/treestamp/issues/85)) ([cd99dad](https://github.com/reponomics/treestamp/commit/cd99dad8f6e53617692bd10e03186a9ca3c8f187))
+
 ## [2.1.0](https://github.com/reponomics/treestamp/compare/v2.0.0...v2.1.0) (2026-12-11)
 
 
