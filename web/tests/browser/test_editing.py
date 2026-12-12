@@ -416,6 +416,27 @@ def test_output_alignment_survives_reload_and_discard_restores_default(
     expect(page.locator("#region")).to_have_text(original)
 
 
+@pytest.mark.parametrize("style,connector", [("ascii", "|-- "), ("ascii-plus", "+-- ")])
+def test_selected_text_style_survives_reload(
+    page: Page, service: str, style: str, connector: str
+) -> None:
+    from treestamp.document import parse_document
+
+    open_editor(page, service)
+    page.locator("#tab-stamp").click()
+    page.locator("#style").select_option(style)
+    expect(page.locator("#region")).to_contain_text(connector)
+    rendered = page.locator("#region").text_content()
+    assert parse_document(rendered.encode()).settings.style == style
+    page.reload()
+    expect(page.locator("#rows .row")).not_to_have_count(0)
+    expect(page.locator("#style")).to_have_value(style)
+    assert (
+        parse_document(page.locator("#region").text_content().encode()).settings.style
+        == style
+    )
+
+
 def test_failed_copy_does_not_report_success(page: Page, service: str) -> None:
     page.add_init_script("""
         Object.defineProperty(navigator, "clipboard", {value: {

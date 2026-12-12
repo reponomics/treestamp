@@ -158,6 +158,17 @@ def show_aligned_markdown(page: Page) -> None:
     visible(page, "#stamp-panel")
 
 
+def show_plus_markdown(page: Page) -> None:
+    page.locator("#tab-stamp").click()
+    with page.expect_response(
+        lambda response: (
+            response.url.endswith("/api/op") and response.request.method == "POST"
+        )
+    ):
+        page.locator("#style").select_option("ascii-plus")
+    visible(page, "#stamp-panel")
+
+
 def show_info(page: Page) -> None:
     page.locator("#tab-info").click()
     visible(page, "#info-panel")
@@ -263,6 +274,7 @@ def capture_profile(
         ("markdown", lambda: show_markdown(page)),
         ("aligned-markdown", lambda: show_aligned_markdown(page)),
         ("aligned-editor", lambda: page.locator("#tab-editor").click()),
+        ("plus-markdown", lambda: show_plus_markdown(page)),
         ("svg", lambda: show_svg(page)),
         ("info", lambda: show_info(page)),
         ("returning-entry", lambda: show_return(page)),

@@ -23,7 +23,7 @@ from treestamp.document import (
     write_document,
 )
 from treestamp.errors import MarkerError
-from treestamp.model import Entry, Settings, build_tree
+from treestamp.model import TEXT_STYLES, Entry, Settings, build_tree
 
 START = b"<!-- treestamp:start -->"
 END = b"<!-- treestamp:end -->"
@@ -68,7 +68,7 @@ def document() -> Document:
     return Document(build_tree([Entry("src/main.py"), Entry("README.md")]), Settings())
 
 
-@pytest.mark.parametrize("style", ["unicode", "ascii"])
+@pytest.mark.parametrize("style", TEXT_STYLES)
 def test_create_load_and_update_round_trip(
     document: Document, tmp_path: Path, style: str
 ) -> None:
@@ -100,7 +100,7 @@ def test_unicode_and_escaped_metadata_round_trip(
     assert prepare_write(loaded, path, expected=snapshot).content == snapshot.content
 
 
-@pytest.mark.parametrize("style", ["unicode", "ascii"])
+@pytest.mark.parametrize("style", TEXT_STYLES)
 def test_annotation_normalization_survives_document_save_and_load(
     document: Document, tmp_path: Path, style: str
 ) -> None:
@@ -312,7 +312,7 @@ def test_root_inline_backticks_are_preserved_inside_the_fence(
     assert load_document(path)[0] == source
 
 
-@pytest.mark.parametrize("style", ["unicode", "ascii"])
+@pytest.mark.parametrize("style", TEXT_STYLES)
 def test_render_region_matches_created_file_bytes(
     document: Document, tmp_path: Path, style: str
 ) -> None:
@@ -324,7 +324,7 @@ def test_render_region_matches_created_file_bytes(
     assert render_region(document).encode() == nested.content
 
 
-@pytest.mark.parametrize("style", ["unicode", "ascii"])
+@pytest.mark.parametrize("style", TEXT_STYLES)
 def test_region_defaults_to_blank_lines_between_blocks(
     document: Document, style: str
 ) -> None:
@@ -338,7 +338,7 @@ def test_region_defaults_to_blank_lines_between_blocks(
 
 @pytest.mark.parametrize("gaps", list(product((False, True), repeat=3)))
 @pytest.mark.parametrize("eol", ["\n", "\r\n"])
-@pytest.mark.parametrize("style", ["unicode", "ascii"])
+@pytest.mark.parametrize("style", TEXT_STYLES)
 @pytest.mark.parametrize("attribution", [False, True])
 def test_write_preserves_each_optional_blank_line(
     document: Document,
@@ -543,7 +543,7 @@ def test_default_document_has_no_config_noise(document: Document) -> None:
     assert parse_document(region.encode()) == document
 
 
-@pytest.mark.parametrize("style", ["unicode", "ascii"])
+@pytest.mark.parametrize("style", TEXT_STYLES)
 @pytest.mark.parametrize("eol", ["\n", "\r\n"])
 def test_attribution_round_trip_and_removal(
     document: Document, tmp_path: Path, style: str, eol: str
@@ -571,7 +571,7 @@ def test_attribution_round_trip_and_removal(
     assert load_document(path)[0] == disabled
 
 
-@pytest.mark.parametrize("style", ["unicode", "ascii"])
+@pytest.mark.parametrize("style", TEXT_STYLES)
 def test_attribution_in_annotation_does_not_enable_trailer(
     document: Document, style: str
 ) -> None:
@@ -623,7 +623,7 @@ def test_optional_parse_rejects_malformed_content_instead_of_treating_it_as_abse
         parse_document(START + b"\ninvalid tree\n" + END, allow_absent=True)
 
 
-@pytest.mark.parametrize("style", ["unicode", "ascii"])
+@pytest.mark.parametrize("style", TEXT_STYLES)
 def test_config_is_only_curation_and_minimal_special_identities(style: str) -> None:
     source = Document(
         build_tree(
@@ -644,7 +644,7 @@ def test_config_is_only_curation_and_minimal_special_identities(style: str) -> N
     assert parse_document(region.encode()) == source
 
 
-@pytest.mark.parametrize("style", ["unicode", "ascii"])
+@pytest.mark.parametrize("style", TEXT_STYLES)
 def test_root_only_style_and_count_inference(style: str) -> None:
     from treestamp.model import Node
 
@@ -654,7 +654,7 @@ def test_root_only_style_and_count_inference(style: str) -> None:
     assert loaded.settings.show_counts is True
 
 
-@pytest.mark.parametrize("style", ["unicode", "ascii"])
+@pytest.mark.parametrize("style", TEXT_STYLES)
 def test_more_than_100_special_entries_roundtrip(style: str) -> None:
     names = [f"file{i:03d}  # suffix" for i in range(120)]
     document = Document(
@@ -740,7 +740,7 @@ def test_legacy_special_metadata_requires_regeneration(records: str) -> None:
         parse_document(content)
 
 
-@pytest.mark.parametrize("style", ["unicode", "ascii"])
+@pytest.mark.parametrize("style", TEXT_STYLES)
 @pytest.mark.parametrize("eol", ["\n", "\r\n"])
 def test_manual_annotations_preserve_registered_row_identities(
     style: str, eol: str
@@ -782,7 +782,7 @@ def test_region_extraction_preserves_original_framing_and_endings() -> None:
         extract_region(b"ordinary document")
 
 
-@pytest.mark.parametrize("style", ["unicode", "ascii"])
+@pytest.mark.parametrize("style", TEXT_STYLES)
 @pytest.mark.parametrize("root", [".", "src  # root"])
 def test_byte_special_paths_roundtrip_without_redundant_descendants(
     style: str, root: str

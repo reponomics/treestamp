@@ -69,7 +69,7 @@ HELP = (
     "H               Show or conceal hidden entries in the editor",
     "                This does not change which entries are printed.",
     "c               Show or hide counts on collapsed directories",
-    "s               Switch between Unicode and ASCII styles",
+    "s               Cycle Unicode, ASCII, and ASCII +-- styles",
     "t               Include or remove the Maintained with treestamp trailer",
     "A               Align annotations in printed and SVG output",
     "",
@@ -121,7 +121,7 @@ EDITOR_COMMANDS = (
     ),
     (
         "style",
-        "Switch Unicode / ASCII tree style",
+        "Switch tree branch style",
         "Change the printed tree characters",
     ),
     (

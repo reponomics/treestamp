@@ -12,12 +12,12 @@ from treestamp.codec import (
 )
 from treestamp.document import Document, parse_document, prepare_content, render_region
 from treestamp.errors import MarkerError
-from treestamp.model import ANNOTATION_DELIMITER, Node, Settings
+from treestamp.model import ANNOTATION_DELIMITER, TEXT_STYLES, Node, Settings
 from treestamp.session import SessionState, TreeSession
 from treestamp.svg import parse_svg, render_svg
 
 
-@pytest.mark.parametrize("style", ["unicode", "ascii"])
+@pytest.mark.parametrize("style", TEXT_STYLES)
 def test_alignment_uses_widest_visible_head_and_preserves_every_note(
     style: str,
 ) -> None:
@@ -137,7 +137,7 @@ def test_text_columns_follow_documented_unicode_width_policy(
     assert text_width(text) == expected
 
 
-@pytest.mark.parametrize("style", ["unicode", "ascii"])
+@pytest.mark.parametrize("style", TEXT_STYLES)
 @pytest.mark.parametrize("aligned", [False, True])
 @pytest.mark.parametrize("annotation", ["", "note ", "   "])
 @pytest.mark.parametrize("wider_sibling", [False, True])

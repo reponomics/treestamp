@@ -8,7 +8,7 @@ import pytest
 
 from treestamp.document import Document, parse_document, render_region
 from treestamp.gitio import capture_snapshot
-from treestamp.model import Settings
+from treestamp.model import TEXT_STYLES, Settings
 from treestamp.session import TreeSession
 from treestamp.sources import TreeRecord
 from treestamp_web.github import GitHubClient, TooLargeError, UnavailableError
@@ -392,7 +392,7 @@ def test_show_counts_and_style_are_session_only(fake: FakeGitHub) -> None:
     assert "show_counts" not in result.region and "style =" not in result.region
 
 
-@pytest.mark.parametrize("style", ["unicode", "ascii"])
+@pytest.mark.parametrize("style", TEXT_STYLES)
 def test_attribution_is_opt_in_and_survives_loading_and_editing(
     fake: FakeGitHub, repo: Repo, style: str
 ) -> None:

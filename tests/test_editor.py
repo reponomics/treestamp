@@ -16,7 +16,7 @@ from treestamp.document import (
 from treestamp.editor import OPEN_UPDATED_NOTICE, EditorController
 from treestamp.errors import MarkerError
 from treestamp.gitio import capture_snapshot
-from treestamp.model import Entry, Settings, build_tree
+from treestamp.model import TEXT_STYLES, Entry, Settings, build_tree
 
 from .conftest import Repo, run_cli
 
@@ -31,7 +31,7 @@ def make_editor(repo: Repo) -> EditorController:
     return editor
 
 
-@pytest.mark.parametrize("style", ["unicode", "ascii"])
+@pytest.mark.parametrize("style", TEXT_STYLES)
 def test_preview_includes_attribution_without_changing_draft(
     repo: Repo, style: str
 ) -> None:

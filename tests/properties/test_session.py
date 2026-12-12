@@ -13,6 +13,7 @@ from treestamp.model import (
     KIND_FILE,
     KIND_GITLINK,
     KIND_SYMLINK,
+    TEXT_STYLES,
     Entry,
     Node,
     Settings,
@@ -157,7 +158,7 @@ def captured_states(draw: st.DrawFn) -> tuple[Node, SessionState]:
     )
     settings = Settings(
         show_counts=draw(st.booleans()),
-        style=draw(st.sampled_from(("unicode", "ascii"))),
+        style=draw(st.sampled_from(TEXT_STYLES)),
         align_annotations=draw(st.booleans()),
     )
     return target, SessionState(

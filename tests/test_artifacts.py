@@ -16,7 +16,7 @@ from treestamp.artifacts import (
 )
 from treestamp.document import Document, DocumentSnapshot, publish_write, render_region
 from treestamp.errors import MarkerError
-from treestamp.model import Entry, Settings, build_tree
+from treestamp.model import TEXT_STYLES, Entry, Settings, build_tree
 from treestamp.svg import SvgAppearance, parse_svg, render_svg
 
 
@@ -24,7 +24,7 @@ def sample():
     return Document(build_tree([Entry("a -> b"), Entry("folder/readme.md")]))
 
 
-@pytest.mark.parametrize("style", ["unicode", "ascii"])
+@pytest.mark.parametrize("style", TEXT_STYLES)
 def test_container_conversion_preserves_document(style):
     document = replace(sample(), settings=Settings(style=style))
     text = parse_artifact(render_region(document).encode())

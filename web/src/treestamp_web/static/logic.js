@@ -135,7 +135,7 @@ function validPath(value) {
 }
 
 function validSettings(settings) {
-  return Boolean(settings) && ["unicode", "ascii"].includes(settings.style) && typeof settings.show_counts === "boolean"
+  return Boolean(settings) && ["unicode", "ascii", "ascii-plus"].includes(settings.style) && typeof settings.show_counts === "boolean"
     && (settings.attribution === undefined || typeof settings.attribution === "boolean")
     && (settings.align_annotations === undefined || typeof settings.align_annotations === "boolean") && validPath(settings.root);
 }

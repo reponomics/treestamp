@@ -48,7 +48,7 @@ Press `Ctrl+P` or click the header menu to search editor commands or change the 
 | Arrow keys, Space, Home/End, Page Up/Down | Navigate and expand or collapse directories |
 | `h`, `H`, `S` | Hide/unhide an entry, reveal hidden entries for browsing, unhide all |
 | `a` | Edit the selected entry's annotation |
-| `c`, `s`, `t` | Toggle counts, cycle Unicode/ASCII style, toggle attribution footer |
+| `c`, `s`, `t` | Toggle counts, cycle Unicode/ASCII/ASCII `+--` style, toggle attribution footer |
 | `A` | Align annotations in generated text and SVG output |
 | `w` | Insert a new treestamp into a document, or write back to the loaded Markdown or SVG document |
 | `e` | Choose an SVG theme, save or copy, then optionally insert an image |

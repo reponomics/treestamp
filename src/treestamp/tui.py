@@ -49,7 +49,7 @@ if TYPE_CHECKING:
 
 
 STYLES = TEXT_STYLES
-STYLE_LABELS = {"unicode": "Unicode", "ascii": "ASCII"}
+STYLE_LABELS = {"unicode": "Unicode", "ascii": "ASCII", "ascii-plus": "ASCII +--"}
 
 
 def _toggle_counts(session: TreeSession) -> str:

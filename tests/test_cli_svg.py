@@ -7,10 +7,11 @@ import pytest
 from tests.cli_fixtures import stamp
 from tests.conftest import run_cli
 from treestamp.document import parse_document, render_region
+from treestamp.model import TEXT_STYLES
 from treestamp.svg import SvgAppearance, parse_svg, render_svg
 
 
-@pytest.mark.parametrize("style", ["unicode", "ascii"])
+@pytest.mark.parametrize("style", TEXT_STYLES)
 @pytest.mark.parametrize("theme", ["adaptive", "light", "dark"])
 def test_text_to_svg_to_text_and_source_update(repo, style, theme):
     source = stamp(repo)
