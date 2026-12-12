@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, ClassVar
 from textual.binding import Binding
 from textual.widgets import (
     Button,
+    Checkbox,
     DirectoryTree,
     Input,
     RadioSet,
@@ -107,6 +108,11 @@ class SvgExportScreen(FlowScreen[str | None]):
         self.appearance = replace(self.appearance, theme=theme)
         self.update_theme_help()
 
+    def on_checkbox_changed(self, event: Checkbox.Changed) -> None:
+        if event.checkbox.id == "svg-icons":
+            event.stop()
+            self.appearance = replace(self.appearance, icons=event.value)
+
     def show_save(self) -> None:
         self.query_one("#svg-theme-step").display = False
         self.query_one("#svg-action-step").display = False
@@ -190,7 +196,8 @@ class SvgExportScreen(FlowScreen[str | None]):
         self.query_one("#svg-theme-step").display = False
         self.query_one("#svg-action-step").display = True
         self.query_one("#svg-action-theme", Static).update(
-            f"Theme: {self.appearance.theme.title()}"
+            f"Theme: {self.appearance.theme.title()} · "
+            f"File-type icons: {'on' if self.appearance.icons else 'off'}"
         )
         self.query_one("#svg-action-save").focus()
 

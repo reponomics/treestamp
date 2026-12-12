@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 from xml.sax.saxutils import escape
 
 from treestamp.errors import MarkerError
+from treestamp.svg_icons import render_icons
 from treestamp.svg_layout import LAYOUT_STYLES, Layout, display_text
 from treestamp.svg_metadata import (
     MAX_SVG_BYTES,
@@ -84,20 +85,20 @@ def render_svg(
     if style is None:
         raise MarkerError(f"unsupported SVG visual style: {appearance.style!r}")
     metadata = encode_metadata(document, appearance)
-    layout = style(document)
+    layout = style(document, appearance.icons)
     return _serialize_svg(metadata, layout, appearance, newline)
 
 
 def render_svg_variants(
-    document: Document, style: str = "continuous"
+    document: Document, style: str = "continuous", *, icons: bool = False
 ) -> dict[str, str]:
     """Produce complete appearances with one metadata preparation and layout."""
-    appearance = SvgAppearance(style=style)
+    appearance = SvgAppearance(style=style, icons=icons)
     layout_style = LAYOUT_STYLES.get(appearance.style)
     if layout_style is None:
         raise MarkerError(f"unsupported SVG visual style: {style!r}")
     metadata = prepare_metadata(document)
-    layout = layout_style(document)
+    layout = layout_style(document, appearance.icons)
     variants = {}
     for theme in _INK:
         variant = replace(appearance, theme=theme)
@@ -125,6 +126,8 @@ def _serialize_svg(
 def _drawing(layout: Layout, appearance: SvgAppearance) -> str:
     foreground = _INK[appearance.theme]
     parts = [_ADAPTIVE_STYLE] if appearance.theme == "adaptive" else []
+    if layout.icons:
+        parts.append(render_icons(layout.icons))
     parts.append(
         f'<g fill="none" stroke="{foreground}" stroke-opacity="0.4" '
         'stroke-width="1.25">'

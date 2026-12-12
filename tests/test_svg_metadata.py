@@ -8,7 +8,7 @@ import pytest
 from treestamp.document import Document
 from treestamp.errors import MarkerError
 from treestamp.model import Node
-from treestamp.svg import parse_svg, render_svg, render_svg_metadata
+from treestamp.svg import SvgAppearance, parse_svg, render_svg, render_svg_metadata
 from treestamp.svg_metadata import (
     MAX_PAYLOAD_BYTES,
     MAX_SVG_BYTES,
@@ -43,6 +43,45 @@ def test_independent_fixture(theme: str) -> None:
     artifact = parse_svg(fixture)
     assert artifact.document == Document(Node(".", "", "dir"))
     assert artifact.appearance.theme == theme
+
+
+@pytest.mark.parametrize(
+    "value,expected", [(None, False), ("false", False), ("true", True)]
+)
+def test_optional_icon_metadata_accepts_legacy_or_boolean_flags(
+    value: str | None, expected: bool
+) -> None:
+    source = envelope()
+    if value is not None:
+        source = source.replace(
+            b'theme="light"', f'theme="light" icons="{value}"'.encode()
+        )
+    assert parse_svg(source).appearance.icons is expected
+
+
+@pytest.mark.parametrize("value", ["", "1", "True", "yes", "null"])
+def test_invalid_icon_metadata_is_rejected(value: str) -> None:
+    source = envelope().replace(
+        b'theme="light"', f'theme="light" icons="{value}"'.encode()
+    )
+    with pytest.raises(MarkerError, match="icons"):
+        parse_svg(source)
+
+
+@pytest.mark.parametrize("value", [None, 0, 1, "true", [], {}])
+def test_appearance_icons_requires_strict_boolean(value: object) -> None:
+    with pytest.raises(MarkerError, match="icons"):
+        SvgAppearance(icons=value)  # type: ignore[arg-type]
+
+
+def test_disabled_icons_emit_no_metadata_field_and_preserve_default_output() -> None:
+    document = Document(Node(".", "", "dir"))
+    source = render_svg(document)
+    assert source == render_svg(document, SvgAppearance(icons=False))
+    assert ' icons="' not in source and "<use " not in source
+    enabled = render_svg_metadata(document, SvgAppearance(icons=True))
+    assert ' icons="true"' in enabled
+    assert parse_svg(enabled.encode()).appearance.icons
 
 
 @pytest.mark.parametrize(

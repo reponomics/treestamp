@@ -21,9 +21,13 @@ EXPORT_RESPONSE_CAP = 3 * MAX_SVG_BYTES * 6 + 1024
 
 def parse_appearance(value: object) -> SvgAppearance:
     """Accept only registered artifact choices, with no arbitrary renderer options."""
-    if not isinstance(value, dict) or set(value) != {"style", "theme"}:
-        raise MarkerError("appearance must contain style and theme")
-    appearance = SvgAppearance(style=value["style"], theme=value["theme"])
+    if not isinstance(value, dict) or set(value) - {"icons"} != {"style", "theme"}:
+        raise MarkerError(
+            "appearance must contain style and theme, with optional icons"
+        )
+    appearance = SvgAppearance(
+        style=value["style"], theme=value["theme"], icons=value.get("icons", False)
+    )
     if appearance.style not in LAYOUT_STYLES:
         raise MarkerError(f"unsupported SVG visual style: {appearance.style!r}")
     return appearance
@@ -31,7 +35,7 @@ def parse_appearance(value: object) -> SvgAppearance:
 
 def export_svg(data: object) -> dict[str, str]:
     """Validate a complete region and its otherwise unobservable preferences."""
-    if not isinstance(data, dict) or set(data) != {
+    if not isinstance(data, dict) or set(data) - {"icons"} != {
         "region",
         "text_style",
         "show_counts",
@@ -40,7 +44,9 @@ def export_svg(data: object) -> dict[str, str]:
         raise MarkerError(
             "SVG export requires region, text_style, show_counts, and style"
         )
-    appearance = parse_appearance({"style": data["style"], "theme": "adaptive"})
+    appearance = parse_appearance(
+        {"style": data["style"], "theme": "adaptive", "icons": data.get("icons", False)}
+    )
     region, style, counts = data["region"], data["text_style"], data["show_counts"]
     if (
         not isinstance(region, str)
@@ -58,4 +64,4 @@ def export_svg(data: object) -> dict[str, str]:
     if extract_region(payload) != payload:
         raise MarkerError("SVG export requires only a complete treestamp region")
     document = apply_text_preferences(document, style, counts)
-    return render_svg_variants(document, appearance.style)
+    return render_svg_variants(document, appearance.style, icons=appearance.icons)

@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING
 from treestamp.codec import format_counts
 from treestamp.errors import MarkerError
 from treestamp.model import KIND_GITLINK, KIND_SYMLINK
+from treestamp.svg_icons import ICON_CELL, ICON_SIZE, IconRun, icon_for
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -51,6 +52,7 @@ class Layout:
     height: int
     labels: tuple[TextRun, ...]
     branches: tuple[Segment, ...]
+    icons: tuple[IconRun, ...] = ()
 
 
 def display_text(value: str) -> str:
@@ -85,8 +87,10 @@ def _label(node: Node) -> str:
     return f"{text} {counts}" if counts else text
 
 
-def _row_labels(node: Node, depth: int, baseline: int) -> tuple[list[TextRun], int]:
-    x = PADDING + depth * INDENT
+def _row_labels(
+    node: Node, depth: int, baseline: int, *, icons: bool = False
+) -> tuple[list[TextRun], int]:
+    x = PADDING + depth * INDENT + (ICON_CELL if icons else 0)
     role = "directory" if node.is_dir else "file"
     label = _label(node)
     labels = [TextRun(x, baseline, label, role)]
@@ -99,16 +103,23 @@ def _row_labels(node: Node, depth: int, baseline: int) -> tuple[list[TextRun], i
     return labels, LINE_HEIGHT
 
 
-def continuous_layout(document: Document) -> Layout:
+def continuous_layout(document: Document, icons: bool = False) -> Layout:
     """Each parent owns one trunk, ending exactly at its last visible child."""
     labels: list[TextRun] = []
+    glyphs: list[IconRun] = []
     positions: dict[str, tuple[int, int]] = {}
     nodes: list[Node] = []
     stack = [(document.tree, 0)]
     baseline = PADDING + 16
     while stack:
         node, depth = stack.pop()
-        row, height = _row_labels(node, depth, baseline)
+        row, height = _row_labels(node, depth, baseline, icons=icons)
+        if icons:
+            glyphs.append(
+                IconRun(
+                    PADDING + depth * INDENT, baseline - ICON_SIZE + 3, icon_for(node)
+                )
+            )
         labels.extend(row)
         nodes.append(node)
         positions[node.path] = (depth, baseline - 5)
@@ -125,7 +136,9 @@ def continuous_layout(document: Document) -> Layout:
     height = baseline + PADDING - LINE_HEIGHT
     if width > MAX_WIDTH or height > MAX_HEIGHT:
         raise MarkerError("SVG layout exceeds the supported image dimensions")
-    return Layout(max(240, width), height, tuple(labels), tuple(branches))
+    return Layout(
+        max(240, width), height, tuple(labels), tuple(branches), tuple(glyphs)
+    )
 
 
 def _align_annotations(labels: list[TextRun]) -> list[TextRun]:
@@ -158,6 +171,6 @@ def _branches(
 
 # Internal extension point: styles share static serialization and metadata.
 # A test-only second layout proves that adding a style needs no codec changes.
-LAYOUT_STYLES: dict[str, Callable[[Document], Layout]] = {
+LAYOUT_STYLES: dict[str, Callable[[Document, bool], Layout]] = {
     "continuous": continuous_layout,
 }

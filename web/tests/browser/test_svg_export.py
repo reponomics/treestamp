@@ -39,6 +39,9 @@ def svg_service(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
     (fixture.path / "assets/adaptive.svg").write_text(
         render_svg(document, SvgAppearance(theme="adaptive")), encoding="utf-8"
     )
+    (fixture.path / "assets/icons.svg").write_text(
+        render_svg(document, SvgAppearance(theme="dark", icons=True)), encoding="utf-8"
+    )
     (fixture.path / "assets/future.svg").write_text(
         render_svg(document, SvgAppearance(theme="dark")).replace(
             'style="continuous"', 'style="future-layout"'
@@ -227,7 +230,9 @@ def test_pending_edits_disable_export_until_new_image_is_ready(
     assert page.locator("#svg-image").get_attribute("src") != old_url
 
 
-@pytest.mark.parametrize("filename", ["tree.svg", "future.svg", "adaptive.svg"])
+@pytest.mark.parametrize(
+    "filename", ["tree.svg", "future.svg", "adaptive.svg", "icons.svg"]
+)
 def test_loaded_svg_starts_with_markdown_and_retains_appearance_and_filename(
     page: Page, svg_service: str, filename: str
 ) -> None:
@@ -239,6 +244,7 @@ def test_loaded_svg_starts_with_markdown_and_retains_appearance_and_filename(
     expect(page.locator("#output-format")).to_have_value("markdown")
     page.locator("#output-format").select_option("svg")
     expect(page.locator("#svg-theme")).to_have_value(expected_theme)
+    expect(page.locator("#svg-icons")).to_be_checked(checked=filename == "icons.svg")
     expect(page.locator("#svg-source-notice")).to_contain_text(
         "loaded from SVG metadata"
     )
@@ -248,6 +254,9 @@ def test_loaded_svg_starts_with_markdown_and_retains_appearance_and_filename(
     with page.expect_download() as download_info:
         page.locator("#svg-download").click()
     assert download_info.value.suggested_filename == filename
+    assert parse_svg(download_info.value.path().read_bytes()).appearance.icons is (
+        filename == "icons.svg"
+    )
     address = page.url
     page.locator("#svg-theme").select_option("light")
     expect(page.locator("#svg-download")).to_be_enabled()
@@ -267,6 +276,7 @@ def test_loaded_svg_starts_with_markdown_and_retains_appearance_and_filename(
     page.locator("#tab-stamp").click()
     page.locator("#output-format").select_option("svg")
     expect(page.locator("#svg-theme")).to_have_value(expected_theme)
+    expect(page.locator("#svg-icons")).to_be_checked(checked=filename == "icons.svg")
     expect(page.locator("#svg-source-notice")).to_contain_text(
         "loaded from SVG metadata"
     )
@@ -383,7 +393,9 @@ def bundle_for_request(route: Route) -> dict[str, object]:
     document = parse_document(body["region"].encode())
     return {
         "variants": {
-            theme: render_svg(document, SvgAppearance(theme=theme))
+            theme: render_svg(
+                document, SvgAppearance(theme=theme, icons=body.get("icons", False))
+            )
             for theme in ("adaptive", "light", "dark")
         }
     }
@@ -444,6 +456,75 @@ def test_appearance_switches_use_one_bundle_without_changing_editor(
     page.locator("#output-format").select_option("svg")
     expect(page.locator("#svg-download")).to_be_enabled()
     assert len(calls) == 2
+
+
+def test_icon_toggle_regenerates_export_without_editing_or_reloading_source(
+    page: Page, service: str
+) -> None:
+    open_svg_export(page, service)
+    expect(page.locator("#svg-download")).to_be_enabled()
+    expect(page.locator("#svg-icons")).not_to_be_checked()
+    address = page.url
+    saved = page.evaluate("localStorage.getItem('treestamp.current-draft')")
+    region = page.locator("#region").text_content()
+    old_url = page.locator("#svg-image").get_attribute("src")
+    calls: list[str] = []
+    page.on(
+        "request",
+        lambda request: (
+            calls.append(request.url)
+            if "/api/export/svg" in request.url or "/api/op" in request.url
+            else None
+        ),
+    )
+    with page.expect_response("**/api/export/svg") as response:
+        page.locator("#svg-icons").check()
+    expect(page.locator("#svg-download")).to_be_enabled()
+    assert page.locator("#svg-image").get_attribute("src") != old_url
+    assert response.value.request.post_data_json["icons"] is True
+    for theme, content in response.value.json()["variants"].items():
+        artifact = parse_svg(content.encode())
+        assert artifact.appearance == SvgAppearance(theme=theme, icons=True)
+        assert render_region(artifact.document) == region
+    page.locator("#svg-theme").select_option("dark")
+    with page.expect_download() as download:
+        page.locator("#svg-download").click()
+    assert parse_svg(download.value.path().read_bytes()).appearance.icons
+    assert len(calls) == 1
+    assert page.url == address
+    assert page.evaluate("localStorage.getItem('treestamp.current-draft')") == saved
+
+    with page.expect_response("**/api/export/svg") as response:
+        page.locator("#svg-icons").uncheck()
+    expect(page.locator("#svg-download")).to_be_enabled()
+    assert response.value.request.post_data_json["icons"] is False
+    assert len(calls) == 2
+
+
+def test_late_icon_bundle_cannot_replace_newer_export(page: Page, service: str) -> None:
+    open_svg_export(page, service)
+    expect(page.locator("#svg-download")).to_be_enabled()
+    pending: list[Route] = []
+    page.route("**/api/export/svg", lambda route: pending.append(route))
+    with page.expect_request("**/api/export/svg"):
+        page.locator("#svg-icons").check()
+    expect(page.locator("#svg-download")).to_be_disabled()
+    expect(page.locator("#svg-image")).to_be_hidden()
+    with page.expect_request("**/api/export/svg"):
+        page.locator("#svg-icons").uncheck()
+    assert len(pending) == 2
+    obsolete, current = pending
+    obsolete_bundle = bundle_for_request(obsolete)
+    current.fulfill(json=bundle_for_request(current))
+    expect(page.locator("#svg-download")).to_be_enabled()
+    current_url = page.locator("#svg-image").get_attribute("src")
+    obsolete.fulfill(json=obsolete_bundle)
+    with page.expect_download() as download:
+        page.locator("#svg-download").click()
+    assert not parse_svg(download.value.path().read_bytes()).appearance.icons
+    assert page.locator("#svg-image").get_attribute("src") == current_url
+    expect(page.locator("#svg-icons")).not_to_be_checked()
+    expect(page.locator("#svg-status")).to_have_text("SVG download started.")
 
 
 def test_busy_and_rate_limited_exports_retry_then_deliver(

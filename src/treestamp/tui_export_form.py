@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from textual.containers import Horizontal, Vertical, VerticalScroll
-from textual.widgets import Button, Input, RadioButton, RadioSet, Static
+from textual.widgets import Button, Checkbox, Input, RadioButton, RadioSet, Static
 
 from treestamp.tui_export_steps import SvgDirectoryTree
 from treestamp.tui_flow import FlowPanel
@@ -48,6 +48,9 @@ def export_form(
                             value=appearance.theme == theme,
                             id=f"theme-{theme}",
                         )
+                yield Checkbox(
+                    "File-type icons", value=appearance.icons, id="svg-icons"
+                )
                 yield Static("", markup=False, id="svg-theme-help", classes="flow-hint")
             with Horizontal(id="svg-theme-actions", classes="flow-actions"):
                 yield Button("Cancel", id="svg-theme-cancel", compact=True)

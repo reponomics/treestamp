@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import asyncio
+from dataclasses import replace
 from unittest.mock import Mock
 
 import pytest
+from textual.widgets import Checkbox
 
 from treestamp.artifacts import parse_artifact
 from treestamp.editor import EditorController
@@ -21,12 +23,19 @@ def editor(repo: Repo) -> EditorController:
     return make_editor(repo)
 
 
+@pytest.mark.parametrize("initial_icons", [False, True])
 def test_copy_from_action_choice_never_opens_destination_picker(
     repo: Repo,
+    initial_icons: bool,
 ) -> None:
     from .test_editor_svg import load_svg
 
     editor = load_svg(repo)
+    repo.write(
+        "tree.svg",
+        editor.svg_text(replace(editor.state.svg_appearance, icons=initial_icons)),
+    )
+    editor.adopt(editor.prepare_load("tree.svg"))
     baseline = editor.state.baseline
     appearance = editor.state.svg_appearance
     sent: list[str] = []
@@ -46,6 +55,8 @@ def test_copy_from_action_choice_never_opens_destination_picker(
             assert screen.query_one("#svg-theme-step").display
             assert not screen.query_one("#svg-action-step").display
             assert not screen.query_one("#svg-save-step").display
+            assert screen.query_one("#svg-icons", Checkbox).value is initial_icons
+            assert await pilot.click("#svg-icons")
             assert await pilot.click("#theme-light")
             assert await pilot.click("#svg-theme-next")
             await pilot.pause()
@@ -56,7 +67,9 @@ def test_copy_from_action_choice_never_opens_destination_picker(
             assert len(app.screen_stack) == 1
             assert results == ["SVG copied"]
             assert len(sent) == 1
-            assert parse_artifact(sent[0].encode()).appearance.theme == "light"
+            assert parse_artifact(sent[0].encode()).appearance == replace(
+                appearance, theme="light", icons=not initial_icons
+            )
             assert editor.document() == original
             assert editor.state.document_path == repo.path / "tree.svg"
             assert editor.state.baseline is baseline

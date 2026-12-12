@@ -124,7 +124,9 @@ Paste the whole block, including the markers, anywhere in your project's documen
 
 #### SVG instead of a text block
 
-You can export the treestamp in SVG format and retain its structure for future editing. In the web editor, select the SVG output format. In the terminal, press `e`, choose Adaptive, Light, or Dark, then select a directory within the repository and enter a filename. Save writes the SVG and offers to add its image reference to an existing Markdown document. Choose alt text and Picture (the default), Markdown, or HTML image syntax, then select an insertion line. Copy SVG is also available. Saving from a fresh tree makes the SVG the write target; exporting from a loaded document preserves that document as the write target. Nothing is staged, and the session keeps its captured tree. Adaptive appearance uses one transparent image that automatically adjusts to light and dark mode. The image carries an editable treestamp in its metadata, so it can be loaded again. See [SVG export](https://github.com/reponomics/treestamp/blob/main/docs/cli-reference.md#svg-export) for CLI exports and file-safety rules.
+Export an editable SVG instead of a text block. Select SVG in the web editor, or press `e` in the terminal editor. Both offer Adaptive, Light, and Dark appearance and optional built-in file-type icons. Adaptive uses a transparent image that adjusts to light and dark mode; embedded treestamp data lets you load the SVG again.
+
+In the terminal, choose Save to select a repository directory and filename, or Copy SVG to copy its source. Saving a fresh tree makes the SVG the write target; exporting from a loaded document preserves that source. After creating an untracked SVG, you can stage it and insert an image reference into an existing document. See [SVG export](https://github.com/reponomics/treestamp/blob/main/docs/cli-reference.md#svg-export) for commands, insertion choices, and file-safety rules.
 
 #### The config block
 
@@ -246,8 +248,8 @@ hidden = [
 │   └── planning/ (2 files)
 ├── scripts/ (10 files, 1 folder)  # Installed-package acceptance
 ├── src/
-│   └── treestamp/ (34 files)  # Shared model and terminal editor
-├── tests/ (52 files, 1 folder)  # Contract and integration tests
+│   └── treestamp/ (35 files)  # Shared model and terminal editor
+├── tests/ (53 files, 1 folder)  # Contract and integration tests
 ├── web/  # Hosted editor: a FastAPI adapter over the same package
 │   ├── scripts/ (3 files)
 │   ├── src/
@@ -275,8 +277,8 @@ The alternate styles below are generated from the same tree and checked for fres
 |   `-- planning/ (2 files)
 |-- scripts/ (10 files, 1 folder)  # Installed-package acceptance
 |-- src/
-|   `-- treestamp/ (34 files)  # Shared model and terminal editor
-|-- tests/ (52 files, 1 folder)  # Contract and integration tests
+|   `-- treestamp/ (35 files)  # Shared model and terminal editor
+|-- tests/ (53 files, 1 folder)  # Contract and integration tests
 |-- web/  # Hosted editor: a FastAPI adapter over the same package
 |   |-- scripts/ (3 files)
 |   |-- src/
@@ -302,8 +304,8 @@ Maintained with [treestamp](https://github.com/reponomics/treestamp)
 |   +-- planning/ (2 files)
 +-- scripts/ (10 files, 1 folder)  # Installed-package acceptance
 +-- src/
-|   +-- treestamp/ (34 files)  # Shared model and terminal editor
-+-- tests/ (52 files, 1 folder)  # Contract and integration tests
+|   +-- treestamp/ (35 files)  # Shared model and terminal editor
++-- tests/ (53 files, 1 folder)  # Contract and integration tests
 +-- web/  # Hosted editor: a FastAPI adapter over the same package
 |   +-- scripts/ (3 files)
 |   +-- src/

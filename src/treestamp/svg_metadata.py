@@ -46,6 +46,7 @@ class SvgAppearance:
 
     style: str = "continuous"
     theme: str = "adaptive"
+    icons: bool = False
 
     def __post_init__(self) -> None:
         if not isinstance(self.style, str) or not re.fullmatch(
@@ -54,6 +55,8 @@ class SvgAppearance:
             raise MarkerError("SVG style must be a short lowercase identifier")
         if self.theme not in ("adaptive", "light", "dark"):
             raise MarkerError("SVG theme must be adaptive, light, or dark")
+        if type(self.icons) is not bool:
+            raise MarkerError("SVG icons must be a boolean")
 
 
 @dataclass(frozen=True)
@@ -125,6 +128,8 @@ class PreparedMetadata:
             "style": appearance.style,
             "theme": appearance.theme,
         }
+        if appearance.icons:
+            attrs["icons"] = "true"
         attributes = " ".join(
             f"{key}={quoteattr(value)}" for key, value in attrs.items()
         )
@@ -182,8 +187,10 @@ class _MetadataReader:
             raise MarkerError("SVG contains duplicate treestamp payloads")
         if self.stack != [_SVG, _METADATA]:
             raise MarkerError("SVG treestamp payload must be a direct metadata child")
-        if set(attrs) != _ATTRIBUTES:
+        if set(attrs) - {"icons"} != _ATTRIBUTES:
             raise MarkerError("SVG treestamp metadata has missing or unknown fields")
+        if attrs.get("icons", "false") not in ("true", "false"):
+            raise MarkerError("SVG icons must be true or false")
         for key, expected in (
             ("version", "1"),
             ("codec", "treestamp-text-v1"),
@@ -224,7 +231,11 @@ class _MetadataReader:
         document = _preferences(document, self.attrs)
         return SvgArtifact(
             document,
-            SvgAppearance(style=self.attrs["style"], theme=self.attrs["theme"]),
+            SvgAppearance(
+                style=self.attrs["style"],
+                theme=self.attrs["theme"],
+                icons=self.attrs.get("icons", "false") == "true",
+            ),
         )
 
 
