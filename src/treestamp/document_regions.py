@@ -105,32 +105,6 @@ class Region:
     eol: bytes
 
 
-@dataclass(frozen=True)
-class RegionDescriptor:
-    index: int
-    id: str | None
-    root: str | None
-    start_line: int
-    end_line: int
-    preview: str
-    error: str | None = None
-    identity_known: bool = True
-    preview_truncated: bool = False
-
-
-class SelectionRequired(MarkerError):  # noqa: N818 - explicit selection protocol
-    """A caller may choose a healthy region from these exact captured bytes."""
-
-    def __init__(
-        self, message: str, content: bytes, *, location: str = "<memory>"
-    ) -> None:
-        from treestamp.document_catalog import catalog_treestamps
-
-        self.content = content
-        self.choices = catalog_treestamps(content, location=location)
-        super().__init__(message, location=location)
-
-
 def validate_region_index(value: object) -> int | None:
     if value is None:
         return None
@@ -228,7 +202,7 @@ def identity_warnings(content: bytes) -> tuple[str, ...]:
     if any(count > 1 for count in counts.values()):
         warnings.append(
             "This document contains duplicate treestamp IDs; "
-            "use region numbers to distinguish them."
+            "assign unique IDs to select them individually."
         )
     if any(not known for _, known in identities):
         warnings.append(
@@ -294,12 +268,6 @@ def select_region(
             )
         return None
     if selector is None:
-        if len(regions) > 1:
-            raise SelectionRequired(
-                "multiple treestamps; choose a region or a unique id",
-                content,
-                location=location,
-            )
         return regions[0]
     return _select_identifier_region(content, regions, selector, location)
 
@@ -314,9 +282,9 @@ def _select_identifier_region(
         if known and identity == selector
     ]
     if any(not known for _, known in identities) or len(matches) > 1:
-        raise SelectionRequired(
-            "treestamp id is not provably unique; choose a region",
-            content,
+        raise MarkerError(
+            f"treestamp id {selector!r} is not provably unique; "
+            "check duplicate IDs and unreadable metadata",
             location=location,
         )
     if matches:

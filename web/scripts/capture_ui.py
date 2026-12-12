@@ -271,21 +271,6 @@ def show_id_metadata(page: Page) -> None:
     visible(page, "#draft-id")
 
 
-def show_region_choices(page: Page, url: str, repo: str) -> None:
-    page.goto(url)
-    show_picker(page, repo)
-    page.locator('.source-row[data-path="multiple.md"] .source-name').click()
-    page.locator("#source-load").click()
-    visible(page, "#region-candidates")
-
-
-def show_region_preview(page: Page) -> None:
-    page.locator("#region-candidates button").first.click()
-    if page.locator("#region-preview-action").is_visible():
-        page.locator("#region-preview-action").click()
-    visible(page, "#region-preview")
-
-
 def capture_profile(
     browser: Browser,
     args: argparse.Namespace,
@@ -328,8 +313,6 @@ def capture_profile(
         ("named-tree", lambda: show_named_tree(page)),
         ("named-markdown", lambda: show_markdown(page)),
         ("id-metadata", lambda: show_id_metadata(page)),
-        ("region-list", lambda: show_region_choices(page, args.url, args.repo)),
-        ("region-preview", lambda: show_region_preview(page)),
     ]
     if name == "phone":
         actions.insert(1, ("welcome-narrow", lambda: show_welcome(page, args.url)))

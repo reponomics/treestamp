@@ -3,15 +3,12 @@
 from __future__ import annotations
 
 import asyncio
-import os
 from copy import deepcopy
 from dataclasses import replace
 
 import pytest
-from fastapi.testclient import TestClient
 
 from treestamp.document import parse_document, render_region
-from treestamp_web.app import create_app
 from treestamp_web.localgit import FakeGitHub, LocalRepository
 from treestamp_web.preview import (
     Envelope,
@@ -20,7 +17,7 @@ from treestamp_web.preview import (
     parse_preview_body,
 )
 
-from .conftest import Repo, make_config, transport_for
+from .conftest import Repo
 from .test_document_ids import named_source
 from .test_preview import op, preview, service_for
 
@@ -57,31 +54,6 @@ def request_body(opened):
     }
 
 
-def test_picker_payload_has_stored_previews_and_reuses_the_pinned_snapshot(
-    repo: Repo,
-) -> None:
-    fake = mixed_source(repo, [None, "target", "broken"], unknown=3)
-    service, client = service_for(fake)
-    with pytest.raises(PreviewError) as result:
-        preview(service)
-    failure = result.value
-    assert failure.status == 409 and failure.code == "selection_required"
-    choices = failure.extra["candidates"]
-    assert [choice["index"] for choice in choices] == [1, 2, 3]
-    assert choices[0]["id"] is None and choices[0]["error"] is None
-    assert "Notes for" in choices[0]["preview"]
-    assert choices[2]["error"] and not choices[2]["identity_known"]
-    source = failure.extra["source"]
-    calls = client.calls
-    repo.write("new-after-picker.txt")
-    repo.commit()
-    opened = asyncio.run(service.preview(parse_preview_body({**source, "region": 1})))
-    assert opened.commit == source["ref"] and client.calls == calls
-    assert opened.state["source"]["region"] == 1
-    assert "id" not in opened.state["source"]
-    assert parse_document(opened.region.encode()).id is None
-
-
 def test_unique_id_ignores_anonymous_and_unrelated_duplicate_ids(repo: Repo) -> None:
     service, _ = service_for(mixed_source(repo, [None, "target", "other", "other"]))
     opened = preview(service, id="target")
@@ -90,72 +62,18 @@ def test_unique_id_ignores_anonymous_and_unrelated_duplicate_ids(repo: Repo) -> 
     assert opened.warnings
     with pytest.raises(PreviewError) as failure:
         preview(service, id="other")
-    assert failure.value.code == "selection_required"
-    selected = preview(service, region="3")
-    assert parse_document(selected.region.encode()).id == "other"
-    assert (
-        op(service, selected, "annotate", "", "content edit").state["source"]
-        == selected.state["source"]
-    )
+    assert failure.value.code == "curation"
+    assert failure.value.status == 422
 
 
-def test_region_open_acquires_missing_symlink_facts_from_the_same_pinned_tree(
-    repo: Repo,
-) -> None:
-    mixed_source(repo, [None, "docs"])
-    os.symlink("main.py", repo.path / "src" / "link")
-    repo.commit()
-    service, client = service_for(FakeGitHub(LocalRepository(repo.path)))
-    with pytest.raises(PreviewError) as failure:
-        preview(service)
-    source = failure.value.extra["source"]
-    opened = asyncio.run(service.preview(parse_preview_body({**source, "region": 1})))
-    assert opened.commit == source["ref"]
-    assert (
-        next(row for row in opened.rows if row["kind"] == "symlink")["target"]
-        == "main.py"
-    )
-    calls = client.calls
-    assert op(service, opened, "restore").region == opened.region
-    assert client.calls == calls
-
-
-def test_failed_region_open_does_not_publish_new_source_facts(
-    repo: Repo, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    mixed_source(repo, [None, "docs"])
-    os.symlink("main.py", repo.path / "src" / "link")
-    repo.commit()
-    service, _ = service_for(FakeGitHub(LocalRepository(repo.path)))
-    with pytest.raises(PreviewError) as failure:
-        preview(service)
-    source = failure.value.extra["source"]
-    request = parse_preview_body({**source, "region": 1})
-    retained = service._snapshots.get(request.repository)
-    assert retained is not None
-    blobs = dict(retained.blobs)
-    regions = set(retained.region_documents)
-
-    def reject(*args):
-        raise PreviewError(422, "curation", "The selected tree cannot be rendered")
-
-    monkeypatch.setattr(service, "_preflight", reject)
-    with pytest.raises(PreviewError):
-        asyncio.run(service.preview(request))
-    after = service._snapshots.get(request.repository)
-    assert (
-        after is not None and after.blobs == blobs and after.region_documents == regions
-    )
-
-
-def test_unknown_sibling_requires_explicit_region_but_does_not_prevent_content_edit(
+def test_unknown_sibling_prevents_id_selection_but_allows_first_region_edit(
     repo: Repo,
 ) -> None:
     service, _ = service_for(mixed_source(repo, ["target", "broken"], unknown=2))
     with pytest.raises(PreviewError) as failure:
         preview(service, id="target")
-    assert failure.value.code == "selection_required"
-    opened = preview(service, region="1")
+    assert failure.value.code == "curation"
+    opened = preview(service)
     assert op(service, opened, "annotate", "", "kept").dirty
     with pytest.raises(PreviewError):
         op(service, opened, "identifier", text="new-name")
@@ -213,15 +131,8 @@ def test_generated_defaults_deliberate_anonymity_and_old_states(repo: Repo) -> N
     assert parse_document(anonymous.region.encode()).id is None
     assert "id" not in anonymous.state["source"]
     assert parse_document(op(service, anonymous, "restore").region.encode()).id is None
-    for params in (
-        {"id": "x", "no_id": True},
-        {"region": 1, "id": "x"},
-        {"document": "", "region": 1},
-        {"region": 0},
-        {"region": True},
-    ):
-        with pytest.raises(PreviewError):
-            parse_preview_body({"url": "o/r", **params})
+    with pytest.raises(PreviewError):
+        parse_preview_body({"url": "o/r", "id": "x", "no_id": True})
 
 
 def test_explicit_assignment_retries_known_collisions_before_changing_draft(
@@ -230,7 +141,7 @@ def test_explicit_assignment_retries_known_collisions_before_changing_draft(
     from treestamp import document_regions
 
     service, _ = service_for(mixed_source(repo, [None, "tree-aaaa"]))
-    opened = preview(service, region="1")
+    opened = preview(service)
     values = iter([0, 1])
     calls = []
 
@@ -248,7 +159,7 @@ def test_explicit_assignment_retries_known_collisions_before_changing_draft(
 
 def test_locator_mismatch_and_missing_snapshot_never_reacquire_head(repo: Repo) -> None:
     service, client = service_for(mixed_source(repo, ["one", "two"]))
-    opened = preview(service, region="1")
+    opened = preview(service)
     body = request_body(opened)
     body["region"] = body["state"]["source"]["region"] = 2
     with pytest.raises(PreviewError):
@@ -262,11 +173,11 @@ def test_locator_mismatch_and_missing_snapshot_never_reacquire_head(repo: Repo) 
     assert failure.value.status == 410 and client.calls == calls
 
 
-def test_region_locator_cannot_be_removed_to_enter_legacy_restoration(
+def test_captured_region_locator_cannot_be_removed(
     repo: Repo,
 ) -> None:
     service, client = service_for(mixed_source(repo, ["one", "two"]))
-    opened = preview(service, region="1")
+    opened = preview(service)
     body = request_body(opened)
     body.pop("region")
     body["state"]["source"].pop("region")
@@ -277,24 +188,6 @@ def test_region_locator_cannot_be_removed_to_enter_legacy_restoration(
     with pytest.raises(PreviewError) as failure:
         asyncio.run(service.apply(parse_op_request(body)))
     assert failure.value.code == "invalid_state" and client.calls == calls
-
-
-@pytest.mark.parametrize("identity", [None, "sole"])
-def test_explicit_sole_region_open_preserves_existing_stateless_session(
-    repo: Repo, identity: str | None
-) -> None:
-    service, client = service_for(mixed_source(repo, [identity]))
-    original = preview(service)
-    assert "region" not in original.state["source"]
-    selected = preview(service, region="1")
-    assert selected.state["source"]["region"] == 1
-    assert op(service, original, "restore").state == original.state
-    snapshot = service._snapshots.get(original.repository.at(original.commit))
-    assert snapshot is not None and original.document not in snapshot.region_documents
-    snapshot.blobs.clear()
-    calls = client.calls
-    assert op(service, original, "restore").state == original.state
-    assert client.calls == calls
 
 
 def test_unique_id_open_never_parses_sibling_tree(
@@ -329,44 +222,31 @@ def test_older_named_and_anonymous_envelopes_derive_draft_identity(repo: Repo) -
         Envelope.from_dict(state)
 
 
-def test_http_selection_failure_uses_structured_candidates(repo: Repo) -> None:
-    fake = mixed_source(repo, [None, None])
-    with TestClient(create_app(make_config(), transport=transport_for(fake))) as client:
-        response = client.get("/api/preview", params={"url": "o/r"})
-        assert response.status_code == 409
-        error = response.json()["error"]
-        assert error["code"] == "selection_required" and len(error["candidates"]) == 2
-        opened = client.post("/api/preview", json={**error["source"], "region": 2})
-        assert opened.status_code == 200, opened.text
+def test_default_open_selects_first_region_and_preserves_captured_location(
+    repo: Repo,
+) -> None:
+    service, client = service_for(mixed_source(repo, [None, "second"]))
+    opened = preview(service)
+    assert opened.state["source"]["region"] == 1
+    assert "id" not in opened.state["source"]
+    assert parse_document(opened.region.encode()).id is None
+    assert opened.root == "src"
+    calls = client.calls
+    renamed = op(service, opened, "identifier", text="first")
+    restored = op(service, renamed, "restore")
+    assert restored.state["source"] == opened.state["source"]
+    assert restored.state["baseline"] == opened.state["baseline"]
+    assert parse_document(restored.region.encode()).id == "first"
+    assert client.calls == calls
 
 
-def test_picker_serializes_visible_byte_filename_escapes(repo: Repo) -> None:
-    mixed_source(repo, [None, None])
-    content = (repo.path / "README.md").read_bytes().replace(b"main.py", b"bad\xff", 1)
-    (repo.path / "README.md").write_bytes(content)
-    repo.commit()
-    fake = FakeGitHub(LocalRepository(repo.path))
-    with TestClient(create_app(make_config(), transport=transport_for(fake))) as client:
-        response = client.get("/api/preview", params={"url": "o/r"})
-        assert response.status_code == 409, response.text
-        candidate = response.json()["error"]["candidates"][0]
-        assert candidate["error"] is None
-        assert "bad\\xff" in candidate["preview"]
-
-
-def test_prepared_picker_binds_affinity_before_opening_a_candidate(repo: Repo) -> None:
-    from treestamp_web.routing import COOKIE
-
-    from .test_routing import A, B, machine, owner_header
-
-    fake = mixed_source(repo, [None, None])
-    with machine(fake, A) as owner, machine(fake, B) as other:
-        response = owner.get("/api/preview", params={"url": "o/r"})
-        assert response.status_code == 409
-        assert owner.cookies.get(COOKIE) == A
-        assert response.headers["cache-control"] == "private, no-store"
-        body = {**response.json()["error"]["source"], "region": 2}
-        replay = other.post("/api/preview", json=body, headers=owner_header(A))
-        assert replay.status_code == 307
-        selected = owner.post("/api/preview", json=body)
-        assert selected.status_code == 200, selected.text
+@pytest.mark.parametrize("locator", [0, -1, "1", True])
+def test_captured_locator_requires_a_positive_integer(
+    repo: Repo, locator: object
+) -> None:
+    service, _ = service_for(mixed_source(repo, ["one", "two"]))
+    body = request_body(preview(service))
+    body["region"] = locator
+    with pytest.raises(PreviewError) as failure:
+        parse_op_request(body)
+    assert failure.value.code == "invalid_state"

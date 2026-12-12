@@ -2,12 +2,10 @@
 
 from __future__ import annotations
 
-from dataclasses import asdict
 from typing import TYPE_CHECKING
 
 from treestamp.artifacts import Artifact, parse_artifact
 from treestamp.document import (
-    RegionDescriptor,
     extract_region,
     generate_treestamp_id,
     validate_id_change,
@@ -15,7 +13,7 @@ from treestamp.document import (
 )
 from treestamp.document_regions import region_identifier, scan_regions
 from treestamp.errors import MarkerError
-from treestamp.model import path_value, read_path_value
+from treestamp.model import read_path_value
 from treestamp.svg import render_svg_metadata
 from treestamp_web.errors import PreviewError
 
@@ -34,35 +32,10 @@ def artifact_baseline(artifact: Artifact, content: bytes) -> bytes:
     return extract_region(content, region_index=artifact.region_index)
 
 
-def captured_region(
-    artifact: Artifact, content: bytes, *, explicit_region: bool
-) -> int | None:
-    # Sole/legacy sources retain stateless baseline restoration. Multi-region
-    # choices additionally bind an ordinal to the cached pinned original file.
-    if (
-        explicit_region
-        or artifact.format == "markdown"
-        and len(scan_regions(content)) > 1
-    ):
+def captured_region(artifact: Artifact, content: bytes) -> int | None:
+    if artifact.format == "markdown" and len(scan_regions(content)) > 1:
         return artifact.region_index
     return None
-
-
-def candidate_payload(choices: tuple[RegionDescriptor, ...]) -> list[dict[str, object]]:
-    result = []
-    for choice in choices:
-        record = asdict(choice)
-        if choice.root is not None:
-            record["root"] = path_value(choice.root)
-        for name in ("preview", "error"):
-            if isinstance(record[name], str):
-                record[name] = (
-                    record[name]
-                    .encode("utf-8", "surrogateescape")
-                    .decode("utf-8", "backslashreplace")
-                )
-        result.append(record)
-    return result
 
 
 def source_content(snapshot: Snapshot, source: Mapping[str, object]) -> bytes:
@@ -81,10 +54,7 @@ def source_content(snapshot: Snapshot, source: Mapping[str, object]) -> bytes:
 def record_region_provenance(
     snapshot: Snapshot, document: str, artifact: Artifact
 ) -> None:
-    """Only multiple regions make omission of a locator ambiguous.
-
-    An explicit region-one open must not invalidate older sole-region sessions.
-    """
+    """Bind multi-region sessions to their captured source location."""
     if (
         artifact.format == "markdown"
         and len(scan_regions(source_content(snapshot, {"document": document}))) > 1

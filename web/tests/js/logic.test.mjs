@@ -297,23 +297,18 @@ test("pristine example recognition normalizes only ID metadata without changing 
   assert.equal(isPristineExampleState({}, bundled), false);
 });
 
-test("captured region locators survive mutable draft IDs without becoming public dual selectors", async () => {
+test("captured source locations survive edits without entering public selectors", async () => {
   const source = { region: 2, id: "opening" };
-  assert.ok(sourceQueryMatches(new URLSearchParams({ region: "2" }), source));
   assert.ok(sourceQueryMatches(new URLSearchParams({ id: "opening" }), source));
-  assert.equal(sourceQueryMatches(new URLSearchParams({ region: "1" }), source), false);
-  assert.equal(sourceQueryMatches(new URLSearchParams(), { region: 1 }), false);
-  for (const region of ["0", "-1", "1.5", "999999999999999999999"]) assert.throws(() => valuesFromQuery(new URLSearchParams({ region })));
-  assert.throws(() => valuesFromQuery(new URLSearchParams({ region: "2", id: "opening" })));
-  assert.deepEqual(valuesFromQuery(new URLSearchParams({ region: "2" })), { region: 2 });
-  assert.equal(previewParams({ id: "opening", region: 2 }).has("id"), false);
+  assert.equal(sourceQueryMatches(new URLSearchParams({ id: "other" }), source), false);
+  assert.ok(sourceQueryMatches(new URLSearchParams(), { region: 1 }));
   const { EXAMPLES } = await import("../../src/treestamp_web/static/example.js");
   const data = structuredClone(Object.values(EXAMPLES)[0]);
   data.state.source.region = 2;
   data.state.draft_id = "edited";
   data.state.initial_id = null;
-  data.permalink += "&region=2";
-  assert.ok(preparePreview(data, "https://example.org").address.includes("region=2"));
+  const prepared = preparePreview(data, "https://example.org");
+  assert.equal(new URL(prepared.address, "https://example.org").search, new URL(data.permalink, "https://example.org").search);
   const request = opBody({ state: data.state, rows: [] }, data.settings, false, "identifier", "", "renamed");
   assert.equal(request.region, 2);
   assert.equal(request.state.draft_id, "edited");

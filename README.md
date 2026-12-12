@@ -122,7 +122,7 @@ Paste the whole block, including the markers, anywhere in your project's documen
 <!-- treestamp:end -->
 ````
 
-To select a treestamp from a file containing several, use its ID (`treestamp load README.md --id overview`) or position (`--region 2`), or choose it interactively with a stored-tree preview. Named and anonymous treestamps can coexist. See [multiple treestamps](https://github.com/reponomics/treestamp/blob/main/docs/cli-reference.md#multiple-treestamps) for creation, naming existing regions, and targeted maintenance.
+Files may contain several named or anonymous treestamps. Commands load the first by default; use `treestamp load README.md --id overview` to select a unique ID. See [multiple treestamps](https://github.com/reponomics/treestamp/blob/main/docs/cli-reference.md#multiple-treestamps) for creation, naming, and targeted maintenance.
 
 #### SVG instead of a text block
 
@@ -250,8 +250,8 @@ hidden = [
 │   └── planning/ (2 files)
 ├── scripts/ (10 files, 1 folder)  # Installed-package acceptance
 ├── src/
-│   └── treestamp/ (40 files)  # Shared model and terminal editor
-├── tests/ (59 files, 1 folder)  # Contract and integration tests
+│   └── treestamp/ (38 files)  # Shared model and terminal editor
+├── tests/ (58 files, 1 folder)  # Contract and integration tests
 ├── web/  # Hosted editor: a FastAPI adapter over the same package
 │   ├── scripts/ (3 files)
 │   ├── src/
@@ -279,8 +279,8 @@ The alternate styles below are generated from the same tree and checked for fres
 |   `-- planning/ (2 files)
 |-- scripts/ (10 files, 1 folder)  # Installed-package acceptance
 |-- src/
-|   `-- treestamp/ (40 files)  # Shared model and terminal editor
-|-- tests/ (59 files, 1 folder)  # Contract and integration tests
+|   `-- treestamp/ (38 files)  # Shared model and terminal editor
+|-- tests/ (58 files, 1 folder)  # Contract and integration tests
 |-- web/  # Hosted editor: a FastAPI adapter over the same package
 |   |-- scripts/ (3 files)
 |   |-- src/
@@ -306,8 +306,8 @@ Maintained with [treestamp](https://github.com/reponomics/treestamp)
 |   +-- planning/ (2 files)
 +-- scripts/ (10 files, 1 folder)  # Installed-package acceptance
 +-- src/
-|   +-- treestamp/ (40 files)  # Shared model and terminal editor
-+-- tests/ (59 files, 1 folder)  # Contract and integration tests
+|   +-- treestamp/ (38 files)  # Shared model and terminal editor
++-- tests/ (58 files, 1 folder)  # Contract and integration tests
 +-- web/  # Hosted editor: a FastAPI adapter over the same package
 |   +-- scripts/ (3 files)
 |   +-- src/

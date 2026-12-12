@@ -18,7 +18,6 @@ from treestamp.artifacts import Artifact, parse_artifact
 from treestamp.codec import format_counts, render_tree
 from treestamp.document import (
     Document,
-    SelectionRequired,
     extract_region,
     generate_treestamp_id,
     prepare_content,
@@ -49,7 +48,6 @@ from treestamp_web.github import BODY_CAP, TooLargeError
 from treestamp_web.links import LinkError, Repository, parse_link, repository
 from treestamp_web.source_selection import (
     artifact_baseline,
-    candidate_payload,
     captured_region,
     identifier_candidate,
     record_region_provenance,
@@ -91,7 +89,6 @@ PARAMETERS = (
     "root",
     "document",
     "id",
-    "region",
     "no_id",
 )
 
@@ -141,21 +138,6 @@ def _treestamp_id(value: object) -> str | None:
         raise PreviewError(400, "invalid_settings", str(exc)) from None
 
 
-def _region_index(value: object) -> int | None:
-    if value is None:
-        return None
-    if isinstance(value, str) and value.isascii() and value.isdecimal():
-        try:
-            value = int(value)
-        except ValueError:
-            raise PreviewError(
-                400, "invalid_settings", "region must be a positive integer"
-            ) from None
-    if type(value) is not int or value < 1:
-        raise PreviewError(400, "invalid_settings", "region must be a positive integer")
-    return value
-
-
 @dataclass(frozen=True)
 class PreviewRequest:
     repository: Repository
@@ -164,7 +146,6 @@ class PreviewRequest:
     explicit_document: bool = False
     notice: str | None = None
     treestamp_id: str | None = None
-    region_index: int | None = None
     no_id: bool = False
 
 
@@ -199,19 +180,10 @@ def _source_request(
     repo: Repository, params: Mapping[str, str | None], notice: str | None
 ) -> PreviewRequest:
     identity = _treestamp_id(params.get("id"))
-    region_index = _region_index(params.get("region"))
-    if identity is not None and region_index is not None:
-        raise PreviewError(
-            400, "invalid_settings", "id and region are mutually exclusive"
-        )
-    if params.get("document") == "" and region_index is not None:
-        raise PreviewError(
-            400, "invalid_settings", "region selects an existing document"
-        )
     no_id = params.get("no_id", "false")
     if no_id not in ("true", "false"):
         raise PreviewError(400, "invalid_settings", "no_id must be a boolean")
-    if no_id == "true" and (identity is not None or region_index is not None):
+    if no_id == "true" and identity is not None:
         raise PreviewError(
             400, "invalid_settings", "no_id cannot be combined with a selector"
         )
@@ -222,7 +194,6 @@ def _source_request(
         bool(params.get("document")),
         notice,
         identity,
-        region_index,
         no_id == "true",
     )
 
@@ -235,8 +206,6 @@ def parse_preview_body(data: object) -> PreviewRequest:
     for name, value in data.items():
         if name == "no_id" and type(value) is bool:
             params[name] = str(value).lower()
-        elif name == "region" and type(value) is int:
-            params[name] = str(value)
         elif name in ("root", "document"):
             params[name] = _path_text(value, name)
         elif isinstance(value, str):
@@ -293,8 +262,6 @@ class OpRequest:
     op: Operation
     reveal: bool = False
     document: str = DEFAULT_DOCUMENT
-    treestamp_id: str | None = None
-    region_index: int | None = None
 
 
 def _draft_identifier(request: OpRequest, snapshot: Snapshot) -> str | None:
@@ -365,7 +332,11 @@ def parse_op_request(data: object) -> OpRequest:
     root = _root(_path_text(data.get("root", "."), "root"))
     document = _document(_path_text(data.get("document", DEFAULT_DOCUMENT), "document"))
     identity = _treestamp_id(data.get("id"))
-    region_index = _region_index(data.get("region"))
+    region_index = data.get("region")
+    if region_index is not None and (type(region_index) is not int or region_index < 1):
+        raise PreviewError(
+            400, "invalid_state", "captured region must be a positive integer"
+        )
     op = Operation.from_dict(data.get("op"))
     envelope = Envelope.from_dict(data.get("state"))
     if (
@@ -383,7 +354,7 @@ def parse_op_request(data: object) -> OpRequest:
     reveal = data.get("reveal", False)
     if not isinstance(reveal, bool):
         raise PreviewError(400, "invalid_op", "reveal must be a boolean")
-    return OpRequest(repo, root, envelope, op, reveal, document, identity, region_index)
+    return OpRequest(repo, root, envelope, op, reveal, document)
 
 
 def _row(session: TreeSession, node: Node, depth: int) -> dict[str, object]:
@@ -446,11 +417,8 @@ class Preview:
         if isinstance(document, str) and document != DEFAULT_DOCUMENT:
             query["document"] = document
         source = self.state.get("source")
-        if isinstance(source, dict):
-            if type(source.get("region")) is int:
-                query["region"] = str(source["region"])
-            elif isinstance(source.get("id"), str):
-                query["id"] = source["id"]
+        if isinstance(source, dict) and isinstance(source.get("id"), str):
+            query["id"] = source["id"]
         path = (
             f"/{self.repository.owner}/{self.repository.name}@{self.commit}"
             f"?{urlencode(query)}"
@@ -559,16 +527,11 @@ def _loaded_document(
             location=request.document,
             allow_absent=True,
             treestamp_id=request.treestamp_id,
-            region_index=request.region_index,
         )
         if parsed is not None:
             baseline = artifact_baseline(parsed, content)
-            region = captured_region(
-                parsed, content, explicit_region=request.region_index is not None
-            )
+            region = captured_region(parsed, content)
             return parsed, baseline, region
-    except SelectionRequired:
-        raise
     except MarkerError as exc:
         raise PreviewError(422, "curation", str(exc)) from None
     if request.explicit_document:
@@ -610,7 +573,7 @@ class PreviewService:
     async def preview(self, request: PreviewRequest) -> Preview:
         repo = request.repository
         snapshot, acquired = await self._preview_snapshot(repo)
-        loaded = await self._load_opening_document(snapshot, request, acquired)
+        loaded = await self._load_document(snapshot, request, acquired)
         if loaded is not None and request.no_id:
             raise PreviewError(
                 400, "invalid_settings", "no_id applies only to a fresh treestamp"
@@ -619,49 +582,13 @@ class PreviewService:
         root = request.root if loaded is None else loaded[0].document.settings.root
         if loaded is None:
             _require_new_root(snapshot, root)
-        # A region chooser continues an explicit open against cached, validated
-        # document bytes. Resolve remaining facts only by this pinned tree's SHAs;
-        # ordinary operations and restores remain strictly cache-only.
-        acquire_target = (
-            acquired or loaded is not None and request.region_index is not None
-        )
-        if acquire_target and not acquired:
-            snapshot = replace(
-                snapshot,
-                blobs=dict(snapshot.blobs),
-                region_documents=set(snapshot.region_documents),
-            )
+        target = await self._target(repo, snapshot, root, acquired)
+        result = self._compose_opening(request, snapshot, target, loaded)
         if loaded is not None and loaded[2] is not None:
             record_region_provenance(snapshot, selected_document, loaded[0])
-        target = await self._target(repo, snapshot, root, acquire_target)
-        result = self._compose_opening(request, snapshot, target, loaded)
-        if acquire_target:
+        if acquired:
             self._snapshots.put(repo, snapshot)
         return result
-
-    async def _load_opening_document(
-        self, snapshot: Snapshot, request: PreviewRequest, acquired: bool
-    ) -> tuple[Artifact, bytes, int | None] | None:
-        try:
-            return await self._load_document(snapshot, request, acquired)
-        except SelectionRequired as exc:
-            if acquired:
-                self._snapshots.put(request.repository, snapshot)
-            raise PreviewError(
-                409,
-                "selection_required",
-                str(exc),
-                extra={
-                    "candidates": candidate_payload(exc.choices),
-                    "source": {
-                        "owner": request.repository.owner,
-                        "repo": request.repository.name,
-                        "ref": snapshot.resolved.commit,
-                        "root": path_value(request.root),
-                        "document": path_value(request.document),
-                    },
-                },
-            ) from None
 
     def _compose_opening(
         self,
@@ -811,11 +738,7 @@ class PreviewService:
             (row for row in snapshot.records if row.path == request.document), None
         )
         if record is None:
-            if (
-                request.explicit_document
-                or request.treestamp_id is not None
-                or request.region_index is not None
-            ):
+            if request.explicit_document or request.treestamp_id is not None:
                 raise PreviewError(
                     404,
                     "not_found",

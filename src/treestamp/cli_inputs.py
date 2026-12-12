@@ -6,12 +6,11 @@ from dataclasses import dataclass
 from pathlib import Path, PureWindowsPath
 from typing import TYPE_CHECKING
 
-from treestamp.artifacts import Artifact, load_artifact, parse_artifact
+from treestamp.artifacts import Artifact, load_artifact
 from treestamp.document import (
     DEFAULT_DOCUMENT_FILE,
     Document,
     DocumentSnapshot,
-    SelectionRequired,
     extract_region,
     generate_treestamp_id,
     render_region,
@@ -99,51 +98,15 @@ def read_source(
     *,
     allow_absent: bool = False,
     treestamp_id: str | None = None,
-    region_index: int | None = None,
 ) -> LoadedSource:
     validate_treestamp_id(treestamp_id)
     repository, path = document_input(value)
-    try:
-        artifact, saved = load_artifact(
-            path,
-            allow_absent=allow_absent,
-            treestamp_id=treestamp_id,
-            region_index=region_index,
-        )
-    except SelectionRequired as exc:
-        raise SourceSelectionError(repository, path, exc) from None
+    artifact, saved = load_artifact(
+        path,
+        allow_absent=allow_absent,
+        treestamp_id=treestamp_id,
+    )
     return LoadedSource(repository, path, artifact, saved)
-
-
-class SourceSelectionError(MarkerError):
-    """Choose against the bytes already read, even if the file later changes."""
-
-    def __init__(
-        self, repository: Path, path: Path, selection: SelectionRequired
-    ) -> None:
-        super().__init__(str(selection))
-        self.repository = repository
-        self.path = path
-        self.selection = selection
-
-    def choose(self, index: int) -> LoadedSource:
-        from treestamp.document_io import _read_snapshot
-
-        current = _read_snapshot(self.path)
-        if current is None or current.content != self.selection.content:
-            raise MarkerError(
-                "document changed; reopen it to choose a treestamp",
-                location=str(self.path),
-            )
-        artifact = parse_artifact(
-            self.selection.content, location=str(self.path), region_index=index
-        )
-        return LoadedSource(
-            self.repository,
-            self.path,
-            artifact,
-            DocumentSnapshot(self.path, self.selection.content),
-        )
 
 
 def new_editor(

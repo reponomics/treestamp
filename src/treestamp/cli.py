@@ -11,7 +11,7 @@ from importlib.metadata import version
 from typing import TYPE_CHECKING
 
 from treestamp.artifacts import capture_export_destination, prepare_svg_export
-from treestamp.cli_inputs import SourceSelectionError, new_editor, read_source
+from treestamp.cli_inputs import new_editor, read_source
 from treestamp.cli_maintenance import prepare_maintenance
 from treestamp.document import publish_write
 from treestamp.errors import ExecutionError, MarkerError, TreestampError
@@ -34,15 +34,6 @@ def _id_argument(parser: argparse.ArgumentParser, *, child: bool = False) -> Non
         metavar="ID",
         default=argparse.SUPPRESS if child else None,
         help="treestamp identity (new: name the draft; otherwise select a region)",
-    )
-
-    parser.add_argument(
-        "--region",
-        dest="region_index",
-        type=int,
-        metavar="N",
-        default=argparse.SUPPRESS if child else None,
-        help="select a treestamp by its one-based position in the document",
     )
 
 
@@ -186,9 +177,7 @@ def _parser() -> argparse.ArgumentParser:
 
 
 def _maintain(args: argparse.Namespace) -> int:
-    source = read_source(
-        args.document, treestamp_id=args.treestamp_id, region_index=args.region_index
-    )
+    source = read_source(args.document, treestamp_id=args.treestamp_id)
     _source_diagnostics(source)
     result = prepare_maintenance(source, check=args.command == "check")
     assert source.saved is not None
@@ -236,7 +225,6 @@ def _export(args: argparse.Namespace) -> int:
         args.load,
         allow_absent=args.load is None,
         treestamp_id=args.treestamp_id,
-        region_index=args.region_index,
     )
     _source_diagnostics(source)
     editor = source.editor() if source.document is not None else new_editor(None)
@@ -280,9 +268,11 @@ def _explore(args: argparse.Namespace) -> int:
     if args.command == "new":
         editor = new_editor(args.path, treestamp_id=args.treestamp_id, no_id=args.no_id)
     else:
-        source = _selected_source(args)
-        if source is None:
-            return 0
+        source = read_source(
+            args.path,
+            allow_absent=args.command is None,
+            treestamp_id=args.treestamp_id,
+        )
         if source.document is not None and args.print_output:
             _source_diagnostics(source)
             _emit(source.region_text())
@@ -296,23 +286,6 @@ def _explore(args: argparse.Namespace) -> int:
     if explore(editor):
         _emit(editor.region_text())
     return 0
-
-
-def _selected_source(args: argparse.Namespace) -> LoadedSource | None:
-    try:
-        return read_source(
-            args.path,
-            allow_absent=args.command is None,
-            treestamp_id=args.treestamp_id,
-            region_index=args.region_index,
-        )
-    except SourceSelectionError as pending:
-        if args.print_output:
-            raise
-        from treestamp.tui_source import choose_source
-
-        choice = choose_source(str(pending.path), pending.selection.choices)
-        return None if choice is None else pending.choose(choice)
 
 
 def _source_diagnostics(source: LoadedSource) -> None:
@@ -353,12 +326,6 @@ def _diagnostic(text: str) -> None:
 def _validate_selection_options(
     parser: argparse.ArgumentParser, args: argparse.Namespace
 ) -> None:
-    if args.treestamp_id is not None and args.region_index is not None:
-        parser.error("--id and --region are mutually exclusive")
-    if args.region_index is not None and args.region_index < 1:
-        parser.error("--region must be a positive one-based number")
-    if args.command == "new" and args.region_index is not None:
-        parser.error("new does not select a source region")
     if args.no_id and args.treestamp_id is not None:
         parser.error("--id and --no-id are mutually exclusive")
 

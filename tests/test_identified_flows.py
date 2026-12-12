@@ -81,13 +81,15 @@ def test_cli_selection_print_update_and_svg_export_preserve_identity_and_sibling
         parse_artifact(svg.encode(), treestamp_id="guide")
 
 
-def test_explicit_missing_id_and_ambiguous_startup_never_create_a_fallback(
+def test_explicit_missing_id_never_creates_a_fallback(
     repo,
 ) -> None:
-    path, _, _, _ = source_file(repo)
+    path, first, original, _ = source_file(repo)
     before = path.read_bytes()
+    code, output, error = run_cli("--print")
+    assert code == 0 and not error and output.encode() == original
+    assert parse_document(output.encode()).id == first.id
     for args in [
-        ("--print",),
         ("--id", "missing", "--print"),
         ("load", "README.md", "--id", "missing", "--print"),
         ("update", "README.md", "--id", "missing"),

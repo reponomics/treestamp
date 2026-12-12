@@ -8,7 +8,6 @@ from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Literal, overload
 
 from treestamp.codec import detect_style, parse_tree, render_tree_with_paths
-from treestamp.document_catalog import catalog_treestamps as catalog_treestamps
 from treestamp.document_format import (
     _array_text,
     _metadata,
@@ -48,12 +47,6 @@ from treestamp.document_regions import (
 )
 from treestamp.document_regions import (
     START_MARKER as START_MARKER,
-)
-from treestamp.document_regions import (
-    RegionDescriptor as RegionDescriptor,
-)
-from treestamp.document_regions import (
-    SelectionRequired as SelectionRequired,
 )
 from treestamp.document_regions import (
     _split_metadata,
@@ -366,17 +359,10 @@ def prepare_content(
     Checks can retain non-UTF-8 bytes in equivalent configuration.
     """
     regions = scan_regions(previous, location)
-    selector = (
-        treestamp_id
-        if treestamp_id is not None
-        else document.id
-        if len(regions) > 1 and region_index is None
-        else None
-    )
     region = select_region(
         previous,
         location,
-        treestamp_id=selector,
+        treestamp_id=treestamp_id,
         region_index=region_index,
     )
     if region is None:

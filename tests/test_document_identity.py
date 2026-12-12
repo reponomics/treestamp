@@ -9,8 +9,6 @@ from treestamp.artifacts import parse_artifact
 from treestamp.document import (
     Document,
     DocumentSnapshot,
-    SelectionRequired,
-    catalog_treestamps,
     extract_region,
     generate_treestamp_id,
     parse_document,
@@ -20,7 +18,6 @@ from treestamp.document import (
     render_region,
     validate_id_change,
 )
-from treestamp.document_catalog import MAX_CATALOG_PREVIEW_CHARS, MAX_PREVIEW_CHARS
 from treestamp.editor import EditorController
 from treestamp.errors import MarkerError
 from treestamp.gitio import capture_snapshot
@@ -38,48 +35,6 @@ def packed(*documents: Document) -> bytes:
     return b"Prose\n" + b"\n".join(
         render_region(document).encode() for document in documents
     )
-
-
-def test_catalog_preserves_stored_preview_and_distinguishes_unknown_identity() -> None:
-    healthy = render_region(stamp(None)).encode()
-    invalid_tree = (
-        render_region(stamp("duplicate")).encode().replace(b"./", b"not a tree")
-    )
-    invalid_metadata = (
-        render_region(stamp("duplicate"))
-        .encode()
-        .replace(b'id = "duplicate"', b"id = [")
-    )
-    content = b"Prose\n" + healthy + invalid_tree + invalid_metadata
-    choices = catalog_treestamps(content)
-    assert [choice.index for choice in choices] == [1, 2, 3]
-    assert choices[0].root == "sub" and "# note" in choices[0].preview
-    assert choices[0].error is None and choices[0].identity_known
-    assert (
-        choices[1].id == "duplicate" and choices[1].identity_known and choices[1].error
-    )
-    assert not choices[2].identity_known and choices[2].error
-    assert choices[0].start_line == 2
-    assert choices[0].end_line < choices[1].start_line
-    with pytest.raises(SelectionRequired) as required:
-        parse_document(content)
-    assert required.value.content is content
-    assert required.value.choices == choices
-    assert parse_document(content, region_index=1) == stamp(None)
-    with pytest.raises(SelectionRequired):
-        parse_document(content, treestamp_id="duplicate")
-    with pytest.raises(MarkerError):
-        parse_document(content, region_index=3)
-
-
-def test_catalog_previews_have_per_entry_and_shared_budgets() -> None:
-    content = packed(*(stamp(None, "x" * (MAX_PREVIEW_CHARS * 2)) for _ in range(50)))
-    choices = catalog_treestamps(content)
-    assert all(len(choice.preview) <= MAX_PREVIEW_CHARS for choice in choices)
-    assert sum(len(choice.preview) for choice in choices) <= MAX_CATALOG_PREVIEW_CHARS
-    assert all(choice.preview_truncated for choice in choices)
-    assert any("truncated" in choice.preview for choice in choices)
-    assert any(not choice.preview and choice.preview_truncated for choice in choices)
 
 
 def test_identity_diagnostics_warn_without_parsing_sibling_trees() -> None:
@@ -102,7 +57,7 @@ def test_region_selector_requires_an_existing_positive_integer(index: object) ->
         parse_document(packed(stamp(None), stamp(None)), region_index=index)  # type: ignore[arg-type]
 
 
-def test_public_selectors_are_mutually_exclusive_for_markdown_and_svg() -> None:
+def test_captured_position_and_id_cannot_select_different_targets() -> None:
     for content in (packed(stamp("a")), render_svg(stamp("a")).encode()):
         with pytest.raises(MarkerError, match="not both"):
             parse_artifact(content, treestamp_id="a", region_index=1)
@@ -199,7 +154,9 @@ def test_writing_another_document_adopts_its_region_before_repeat_save(repo) -> 
     sibling = replace(selected, id="sibling")
     original = packed(sibling, selected)
     source = repo.write_bytes("source.md", original)
-    destination = repo.write_bytes("destination.md", packed(selected, sibling))
+    destination = repo.write_bytes(
+        "destination.md", packed(replace(selected, id="destination-first"), sibling)
+    )
     untouched = extract_region(destination.read_bytes(), region_index=2)
     repo.add(".")
     editor = EditorController(

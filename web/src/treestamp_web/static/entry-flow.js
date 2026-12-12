@@ -1,7 +1,6 @@
 // Repository and source selection before adopting a new editing session.
 import { entryErrorText, generateTreestampId, hintFor, validTreestampId } from "./logic.js";
 import { SourceBrowser } from "./source-browser.js";
-import { RegionPicker } from "./region-picker.js";
 
 const element = (id) => document.getElementById(id);
 
@@ -30,17 +29,6 @@ export class EntryFlow {
     this.canReturn = false;
     this.busy = false;
     this.loading = false;
-    this.picker = new RegionPicker({
-      onOpen: async source => {
-        const accepted = await this.onOpen(source);
-        if (accepted) this.hide(true);
-        return accepted;
-      },
-      onBack: () => {
-        if (this.returnPanel === "browse") { this.showPanel("browse"); this.browser.focus(); }
-        else this.welcome(this.url, this.canReturn);
-      },
-    });
     this.browser = new SourceBrowser(element("source-browser"), {
       onSelect: () => { this.clearError(); this.renderSelection(); },
       onError: (message, code, status) => this.showError(message, hintFor(code, status)),
@@ -76,7 +64,6 @@ export class EntryFlow {
     element("workspace").hidden = true;
     element("entry-welcome").hidden = panel !== "welcome";
     element("reload-settings").hidden = panel !== "browse";
-    element("region-picker").hidden = panel !== "regions";
     document.body.classList.add("choosing-source");
     element("entry-return-welcome").hidden = !this.canReturn;
   }
@@ -114,27 +101,22 @@ export class EntryFlow {
   }
 
   clearError() {
-    for (const id of ["entry-error", "reload-error", "region-picker-error"]) element(id).hidden = true;
+    for (const id of ["entry-error", "reload-error"]) element(id).hidden = true;
     element("entry-url").removeAttribute("aria-invalid");
   }
 
-  // The landing line replaces the field's label, so it is kept short; the picker has room for the hint.
+  // The landing line replaces the field's label; the source browser has room for the hint.
   // Only an unusable address marks the field invalid; other failures leave it as typed.
   showError(message, hint = "", code = "") {
     element("entry-error").textContent = entryErrorText(code, message);
     element("reload-error").textContent = [message, hint].filter(Boolean).join(" ");
     for (const id of ["entry-error", "reload-error"]) element(id).hidden = false;
-    if (this.panel === "regions") {
-      element("region-picker-error").textContent = [message, hint].filter(Boolean).join(" ");
-      element("region-picker-error").hidden = false;
-    }
     if (code === "invalid_link") element("entry-url").setAttribute("aria-invalid", "true");
   }
 
   setBusy(busy) {
     this.busy = busy;
     this.browser.setDisabled(busy);
-    if (this.panel === "regions") this.picker.setBusy(busy);
     for (const id of ["entry-url", "entry-change-repo", "entry-return-welcome", "explore-example", "source-id"]) element(id).disabled = busy;
     this.renderWelcome();
     this.renderSelection();
@@ -209,14 +191,6 @@ export class EntryFlow {
     const key = `${this.url}\n${path}`;
     if (this.pendingCreation?.key !== key) this.pendingCreation = { key, id: generateTreestampId() };
     return { id: this.pendingCreation.id };
-  }
-
-  selectRegions(source, candidates) {
-    this.returnPanel = this.panel === "browse" ? "browse" : "welcome";
-    this.url = `${source.owner}/${source.repo}`;
-    this.canReturn = !element("workspace").hidden || this.canReturn;
-    this.showPanel("regions");
-    this.picker.show(source, candidates);
   }
 
   restoreSelectionFocus() {

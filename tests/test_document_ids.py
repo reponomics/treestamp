@@ -7,7 +7,6 @@ import pytest
 from treestamp.document import (
     Document,
     DocumentSnapshot,
-    SelectionRequired,
     extract_region,
     parse_document,
     prepare_content,
@@ -87,20 +86,33 @@ def test_selected_region_splice_preserves_siblings_and_mixed_surrounding_bytes()
         + b"end\xfe"
     )
     assert extract_region(after, treestamp_id="second") == b
-    with pytest.raises(MarkerError, match="multiple"):
-        parse_document(before)
+    assert parse_document(before) == first
     with pytest.raises(MarkerError, match="not found"):
         parse_document(before, treestamp_id="First")
 
 
+def test_unqualified_write_cannot_retarget_through_the_output_id() -> None:
+    first, sibling = named("first"), named("sibling")
+    before = (render_region(first) + render_region(sibling)).encode()
+    with pytest.raises(MarkerError, match="already used"):
+        prepare_content(replace(first, id=sibling.id), ".", before)
+    changed = replace(first, id="renamed")
+    after = prepare_content(changed, ".", before)
+    assert parse_document(after) == changed
+    assert (
+        extract_region(after, treestamp_id=sibling.id)
+        == render_region(sibling).encode()
+    )
+
+
 @pytest.mark.parametrize("other", [named(None), named("main")])
-def test_anonymous_and_duplicate_regions_remain_selectable_by_position(
+def test_unqualified_load_uses_first_region_despite_anonymous_or_duplicate_sibling(
     other: Document,
 ) -> None:
     content = (render_region(named("main")) + render_region(other)).encode()
-    assert parse_document(content, region_index=2) == other
+    assert parse_document(content) == named("main")
     if other.id == "main":
-        with pytest.raises(SelectionRequired):
+        with pytest.raises(MarkerError, match="not provably unique"):
             parse_document(content, treestamp_id="main")
     else:
         assert parse_document(content, treestamp_id="main") == named("main")
@@ -136,7 +148,7 @@ def test_unqualified_single_repair_remains_opaque_but_explicit_selection_does_no
     old = b"<!-- treestamp:start -->\n<!-- treestamp:config\nid = [\n-->\nold\n<!-- treestamp:end -->\n"
     fixed = prepare_content(named("fixed"), ".", old)
     assert parse_document(fixed) == named("fixed")
-    with pytest.raises(SelectionRequired):
+    with pytest.raises(MarkerError, match="not provably unique"):
         prepare_content(named("fixed"), ".", old, treestamp_id="fixed")
     with pytest.raises(MarkerError, match="not found"):
         parse_document(b"no regions", allow_absent=True, treestamp_id="fixed")

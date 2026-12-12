@@ -13,8 +13,7 @@ export function draftId(state) {
 }
 
 export function sourceQueryMatches(query, source) {
-  if (query.has("region")) return /^[1-9][0-9]*$/.test(query.get("region")) && Number(query.get("region")) === source.region && !query.has("id");
-  return (query.get("id") ?? undefined) === source.id && !(source.region !== undefined && source.id === undefined);
+  return (query.get("id") ?? undefined) === source.id;
 }
 
 // ---------- keyboard navigation (matches the TUI's Cursor)
@@ -55,8 +54,7 @@ export function previewParams(values) {
   const params = new URLSearchParams();
   params.set("root", String(values.root || "."));
   params.set("document", String(values.document || ""));
-  if (values.region) params.set("region", values.region);
-  else if (values.id) params.set("id", values.id);
+  if (values.id) params.set("id", values.id);
   return params;
 }
 
@@ -66,7 +64,7 @@ export function sourceSelection(values, original = {}) {
   return {
     root: preserve(String(values.root || "."), original.root),
     document: preserve(String(values.document || ""), original.document),
-    ...(values.region ? { region: Number(values.region) } : values.id ? { id: values.id } : {}),
+    ...(values.id ? { id: values.id } : {}),
   };
 }
 
@@ -76,7 +74,7 @@ export function settingsFromValues(base, values) {
 
 export function valuesFromQuery(query) {
   for (const key of query.keys()) {
-    if (!["root", "document", "id", "region"].includes(key)) throw new Error(`Unsupported document option: ${key}`);
+    if (!["root", "document", "id"].includes(key)) throw new Error(`Unsupported document option: ${key}`);
   }
   const values = {};
   if (query.has("root")) values.root = query.get("root");
@@ -84,11 +82,6 @@ export function valuesFromQuery(query) {
   if (query.has("id")) {
     values.id = query.get("id");
     if (!validTreestampId(values.id)) throw new Error("Invalid treestamp ID.");
-  }
-  if (query.has("region")) {
-    const region = query.get("region");
-    if (query.has("id") || !/^[1-9][0-9]*$/.test(region) || !Number.isSafeInteger(Number(region))) throw new Error("Invalid treestamp selection.");
-    values.region = Number(region);
   }
   return values;
 }

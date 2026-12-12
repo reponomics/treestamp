@@ -119,30 +119,11 @@
         <button id="source-load" class="primary" type="button" disabled>Load</button>
       </div>
     </section>
-    <section id="region-picker" class="entry-browser region-picker" aria-labelledby="region-picker-title" hidden>
-      <div class="entry-browser-head">
-        <div><h2 id="region-picker-title">Choose a treestamp</h2><p id="region-picker-document" class="group-note"></p></div>
-        <button id="region-picker-back" type="button">Back</button>
-      </div>
-      <div class="region-picker-body">
-        <div class="region-list-pane">
-          <div id="region-candidates" class="region-candidates" role="group" aria-label="Treestamps in this document"></div>
-          <button id="region-preview-action" class="primary" type="button" disabled>Preview selection</button>
-        </div>
-        <div class="region-preview-pane">
-          <h3 id="region-preview-heading" tabindex="-1">Stored tree</h3>
-          <pre id="region-preview"></pre>
-          <button id="region-open" class="primary" type="button" disabled>Open treestamp</button>
-        </div>
-      </div>
-      <p id="region-picker-error" class="entry-error" role="alert" hidden></p>
-    </section>
   </main>
 
   <input id="root" type="hidden" value=".">
   <input id="document" type="hidden" value="">
   <input id="treestamp-id" type="hidden" value="">
-  <input id="treestamp-region" type="hidden" value="">
 
   <main id="workspace" class="workspace" hidden>
     <aside class="controls">

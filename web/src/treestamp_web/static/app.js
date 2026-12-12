@@ -41,7 +41,6 @@ const fields = {
   align_annotations: document.getElementById("align_annotations"),
   document: document.getElementById("document"),
   id: document.getElementById("treestamp-id"),
-  region: document.getElementById("treestamp-region"),
 };
 const visitRepo = document.getElementById("visit-repo");
 const status = document.getElementById("status");
@@ -110,7 +109,6 @@ function formValues() {
     root: fields.root.value,
     document: fields.document.value,
     id: fields.id.value,
-    region: fields.region.value,
   };
 }
 
@@ -130,7 +128,6 @@ function setValues(values) {
   if ("root" in values) fields.root.value = values.root;
   if ("document" in values) fields.document.value = values.document;
   if ("id" in values) fields.id.value = values.id;
-  if ("region" in values) fields.region.value = values.region || "";
 }
 
 function showSettings(data, preserveSource) {
@@ -139,7 +136,6 @@ function showSettings(data, preserveSource) {
   else {
     values.document = displayPath(data.document);
     values.id = data.state.source.id || "";
-    values.region = data.state.source.region || "";
   }
   setValues(values);
 }
@@ -583,10 +579,6 @@ async function acceptResponse(body, opening, ticket) {
 
 function rejectResponse(body, responseStatus) {
   const error = (body && body.error) || {};
-  if (error.code === "selection_required" && error.source && Array.isArray(error.candidates)) {
-    entryFlow.selectRegions(error.source, error.candidates);
-    return false;
-  }
   const message = error.message || `The service returned status ${responseStatus}.`;
   const hint = error.code === "snapshot_unavailable" && !editor?.rows.length
     ? document.getElementById("entry").hidden
@@ -839,8 +831,8 @@ const entryFlow = new EntryFlow({
   onCreate({ url, root, id, no_id }) {
     return preview({ url, root, document: "", ...(no_id ? { no_id: true } : { id }) });
   },
-  onOpen({ url, owner, repo, ref, document, id, region }) {
-    return preview({ ...(url ? { url } : { owner, repo, ref }), document, ...(region ? { region } : id ? { id } : {}) });
+  onOpen({ url, document, id }) {
+    return preview({ url, document, ...(id ? { id } : {}) });
   },
   onExample() { loadExample("treestamp", { fresh: true }); },
   onCancel: resumeSession,
@@ -882,7 +874,7 @@ async function resumeSession() {
   const values = capturedValues(saved);
   editor = { owner, repo, ref: sha, root: saved.source.root, document: saved.source.document, state: saved, rows: [], loaded: false };
   fields.url.value = `${owner}/${repo}`;
-  setValues({ ...values, id: saved.source.id || "", region: saved.source.region || "" });
+  setValues({ ...values, id: saved.source.id || "" });
   entryFlow.clearError();
   entryFlow.setBusy(true);
   try {
@@ -1156,7 +1148,7 @@ function exampleAt(address) {
       return;
     }
     editor = { owner, repo, ref: sha, root: saved.source.root, document: saved.source.document, state: saved, rows: [], loaded: false };
-    setValues({ ...values, id: saved.source.id || "", region: saved.source.region || "" });
+    setValues({ ...values, id: saved.source.id || "" });
     operate("restore");
     return;
   }

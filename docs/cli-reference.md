@@ -3,13 +3,13 @@
 ## Commands
 
 ```text
-treestamp [--id ID | --region N] [--print]
+treestamp [--id ID] [--print]
 treestamp new [DIRECTORY] [--id ID | --no-id] [--print]
-treestamp load [DOCUMENT] [--id ID | --region N] [--print]
-treestamp check [DOCUMENT] [--id ID | --region N]
-treestamp update [DOCUMENT] [--id ID | --region N] [--skip-notes-transfer]
-treestamp export [--load DOCUMENT] [--id ID | --region N] --format svg (--stdout | --output PATH) [--theme adaptive|light|dark] [--icons | --no-icons] [--replace]
-treestamp export [--load DOCUMENT] [--id ID | --region N] --format markdown --stdout
+treestamp load [DOCUMENT] [--id ID] [--print]
+treestamp check [DOCUMENT] [--id ID]
+treestamp update [DOCUMENT] [--id ID] [--skip-notes-transfer]
+treestamp export [--load DOCUMENT] [--id ID] --format svg (--stdout | --output PATH) [--theme adaptive|light|dark] [--icons | --no-icons] [--replace]
+treestamp export [--load DOCUMENT] [--id ID] --format markdown --stdout
 treestamp help [COMMAND]
 treestamp --version
 treestamp --help
@@ -27,19 +27,16 @@ Fresh treestamps receive an ID such as `tree-k7qm`: `tree-` plus four random low
 
 IDs are optional, case-sensitive, nonempty strings of ASCII letters, digits, dots, underscores, or hyphens, in any order. There is no required prefix or leading character. Use `--id=-` for a name that looks like an option. Both editors let you assign, change, or clear an ID. In the terminal, press `I` or search for **Set treestamp ID**; **Assign ID** fills a candidate and **Apply** accepts it. In the web metadata controls, **Assign ID** generates and applies a name immediately; **Apply ID** accepts a typed value. Clearing omits the TOML `id` field. Existing anonymous treestamps remain anonymous until explicitly named.
 
-A file may contain any mixture of named and anonymous treestamps. A sole region opens without a selector. A unique requested ID selects its region even beside anonymous regions or unrelated duplicate IDs. An interactive load needing a choice opens a picker with source order, ID, root, line range, and a read-only preview of the stored tree before automatic updates. Narrow layouts use separate list and preview steps. Damaged candidates remain visible with diagnostics and cannot be opened normally; long previews indicate truncation.
-
-Headless operations require an unambiguous selection. Select by ID or by the one-based position among recognized marker pairs, never both:
+A file may contain any mixture of named and anonymous treestamps. Without `--id`, commands load the first treestamp in source order. Use an ID to target another treestamp:
 
 ```bash
 treestamp load README.md --id overview --print
-treestamp load README.md --region 2 --print
 treestamp check README.md --id overview
-treestamp update README.md --region 2
+treestamp update README.md --id overview
 treestamp export --load README.md --id overview --format svg --stdout
 ```
 
-An unknown explicit selector never selects another region or creates a new tree. Duplicate requested IDs require an explicit region choice. Unreadable sibling metadata can prevent proving an ID unique, while a healthy region can still be selected by position. Malformed boundary markers remain an error. SVG files contain one treestamp and accept a matching ID or `--region 1`.
+An explicit ID must match exactly one region. Missing or duplicate matches are errors; unreadable sibling metadata can prevent proving uniqueness. Anonymous siblings and unrelated duplicate IDs do not prevent selecting a unique ID. Malformed boundary markers remain an error. SVG files contain one treestamp and accept a matching ID.
 
 Changing a loaded ID edits the originally selected region; it does not select a different write target. Assigning a new nonempty ID or inserting a named region checks for collisions in the known destination. Content-only edits preserve unrelated pre-existing naming problems, and clearing an ID or inserting an anonymous region is allowed. Commands preserve sibling bytes and still reject intervening file changes. See [Document format](design.md#document-format) for the source and publication rules.
 

@@ -83,9 +83,7 @@ def test_selected_region_is_the_only_baseline_and_survives_edit_reset_export(
     baseline = base64.b64decode(opened.state["baseline"])
     assert parse_document(baseline).id == identity
     assert baseline.count(b"treestamp:start") == 1
-    assert parse_qs(urlsplit(opened.permalink(None)).query)["region"] == [
-        str(opened.state["source"]["region"])
-    ]
+    assert parse_qs(urlsplit(opened.permalink(None)).query)["id"] == [identity]
     calls = client.calls
     edited = op(service, opened, "annotate", "", "Changed note")
     assert parse_document(edited.region.encode()).id == identity
@@ -131,8 +129,6 @@ def test_unselected_sibling_tree_does_not_need_to_parse(repo: Repo) -> None:
 def test_explicit_id_never_creates_a_fallback_draft(repo: Repo) -> None:
     fake, _ = named_source(repo)
     service, _ = service_for(fake)
-    with pytest.raises(PreviewError):
-        preview(service)
     with pytest.raises(PreviewError):
         preview(service, id="missing")
     repo.write("README.md", "Plain prose")

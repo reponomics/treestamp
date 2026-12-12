@@ -52,7 +52,12 @@ def named_service(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
         render_svg(documents[0], SvgAppearance(icons=True)), encoding="utf-8"
     )
     (fixture.path / "mixed.md").write_text(
-        render_region(documents[0]) + render_region(replace(documents[1], id=None)),
+        render_region(replace(documents[0], id=None)) + render_region(documents[1]),
+        encoding="utf-8",
+    )
+    (fixture.path / "duplicate.md").write_text(
+        render_region(documents[0])
+        + render_region(replace(documents[1], id="overview")),
         encoding="utf-8",
     )
     (fixture.path / "damaged.md").write_text(
@@ -102,33 +107,29 @@ def test_named_source_retains_id_during_reset_export_and_reload(
     assert page.url == address
 
 
-def test_failed_ambiguous_load_keeps_named_session_then_picker_selects_id(
+def test_source_browser_loads_first_or_requested_id_and_preserves_draft_on_error(
     page: Page, named_service: str
 ) -> None:
-    page.goto(f"{named_service}/fixture/repo?document=multiple.md&id=overview")
-    expect(page.locator("#rows .row").first).to_be_visible()
-    address = page.url
-    draft = page.evaluate("localStorage.getItem('treestamp.current-draft')")
-    page.locator(".wordmark").click()
+    page.goto(named_service + "/")
     page.locator("#entry-url").fill("fixture/repo")
     page.locator("#entry-browse").click()
     page.locator('#source-browser [data-path="multiple.md"]').click()
     page.locator("#source-load").click()
-    expect(page.locator("#region-picker")).to_be_visible()
-    expect(page.locator("#region-open")).to_be_disabled()
-    assert page.evaluate("localStorage.getItem('treestamp.current-draft')") == draft
-    page.locator("#region-picker-back").click()
-    page.locator("#entry-change-repo").click()
-    page.locator("#entry-return-welcome").click()
     expect(page.locator("#rows .row").first).to_be_visible()
-    assert page.url == address
     assert captured(page)["source"]["id"] == "overview"
+    draft = page.evaluate("localStorage.getItem('treestamp.current-draft')")
 
     page.locator(".wordmark").click()
     page.locator("#entry-url").fill("fixture/repo")
     page.locator("#entry-browse").click()
-    page.locator('#source-browser [data-path="multiple.md"]').click()
+    page.locator('#source-browser [data-path="duplicate.md"]').click()
     page.locator("#source-id-options > summary").click()
+    page.locator("#source-id").fill("overview")
+    page.locator("#source-load").click()
+    expect(page.locator("#reload-error")).to_be_visible()
+    assert page.evaluate("localStorage.getItem('treestamp.current-draft')") == draft
+
+    page.locator('#source-browser [data-path="multiple.md"]').click()
     page.locator("#source-id").fill("details")
     page.locator("#source-load").click()
     expect(page.locator("#rows .row").first).to_be_visible()
@@ -137,7 +138,7 @@ def test_failed_ambiguous_load_keeps_named_session_then_picker_selects_id(
     expect(page.locator("#tree-document")).to_contain_text("details")
 
 
-def test_picker_creates_named_draft_and_rejects_invalid_id(
+def test_source_browser_creates_named_draft_and_rejects_invalid_id(
     page: Page, named_service: str
 ) -> None:
     page.goto(named_service + "/")
@@ -157,52 +158,33 @@ def test_picker_creates_named_draft_and_rejects_invalid_id(
     expect(page.locator("#tree-document")).to_contain_text("Fresh-tree_2")
 
 
-@pytest.mark.parametrize("width", [390, 1280])
-def test_ambiguous_startup_requires_stored_preview_then_explicit_open(
-    page: Page, named_service: str, width: int
+def test_anonymous_first_region_retains_location_through_assignment_and_reload(
+    page: Page, named_service: str
 ) -> None:
-    page.set_viewport_size({"width": width, "height": 844})
+    page.set_viewport_size({"width": 390, "height": 844})
     page.goto(f"{named_service}/fixture/repo?document=mixed.md")
-    expect(page.locator("#region-picker")).to_be_visible()
-    expect(page.locator('#region-candidates [aria-pressed="true"]')).to_have_count(0)
-    expect(page.locator("#region-open")).to_be_disabled()
-    page.locator('#region-candidates [data-region="2"]').click()
-    expect(page.locator("#region-preview")).to_contain_text("Notes for details")
-    assert page.evaluate("localStorage.getItem('treestamp.current-draft')") is None
-    if width < 768:
-        expect(page.locator("#region-preview")).to_be_hidden()
-        page.locator("#region-preview-action").click()
-        expect(page.locator("#region-preview")).to_be_visible()
-        page.locator("#region-picker-back").click()
-        expect(page.locator('#region-candidates [data-region="2"]')).to_have_attribute(
-            "aria-pressed", "true"
-        )
-        page.locator("#region-preview-action").click()
-    with page.expect_request("**/api/preview") as request:
-        page.locator("#region-open").click()
-    body = request.value.post_data_json
-    assert body["region"] == 2 and len(body["ref"]) == 40
-    assert "id" not in body
     expect(page.locator("#workspace")).to_be_visible()
     state = captured(page)
-    assert state["source"]["region"] == 2 and state["source"]["root"] == "docs"
+    assert state["source"]["region"] == 1
     assert state.get("draft_id", state["source"].get("id")) is None
+    open_metadata(page)
+    page.locator("#draft-id-assign").click()
+    expect(page.locator("#draft-id")).to_have_value(re.compile(r"tree-[a-z2-7]{4}"))
+    assigned = captured(page)["draft_id"]
+    assert captured(page)["source"] == state["source"]
+    assert "id=" not in urlsplit(page.url).query
     page.reload()
     expect(page.locator("#workspace")).to_be_visible()
-    assert captured(page)["source"]["region"] == 2
+    assert captured(page)["source"] == state["source"]
+    assert captured(page)["draft_id"] == assigned
 
 
-def test_damaged_candidate_remains_visible_without_partial_import(
+def test_first_region_load_ignores_damaged_sibling(
     page: Page, named_service: str
 ) -> None:
     page.goto(f"{named_service}/fixture/repo?document=damaged.md")
-    page.locator('#region-candidates [data-region="2"]').click()
-    expect(page.locator(".region-candidate-error")).to_be_visible()
-    expect(page.locator("#region-open")).to_be_disabled()
-    expect(page.locator("#workspace")).to_be_hidden()
-    page.locator('#region-candidates [data-region="1"]').click()
-    page.locator("#region-open").click()
     expect(page.locator("#workspace")).to_be_visible()
+    assert captured(page)["source"]["id"] == "overview"
 
 
 def open_metadata(page: Page) -> None:
@@ -286,37 +268,3 @@ def test_creation_retry_reuses_generated_id_and_anonymous_assignment_is_explicit
     open_metadata(page)
     page.locator("#draft-id-assign").click()
     expect(page.locator("#draft-id")).to_have_value(re.compile(r"tree-[a-z2-7]{4}"))
-
-
-@pytest.mark.parametrize("width", [390, 1280])
-def test_picker_long_duplicate_ids_keep_context_and_preview_limit_visible(
-    page: Page, named_service: str, width: int
-) -> None:
-    page.set_viewport_size({"width": width, "height": 844})
-    identifier = "x" * 2000
-
-    def catalog(route):
-        response = route.fetch()
-        body = response.json()
-        for candidate in body["error"]["candidates"]:
-            candidate["id"] = identifier
-            candidate["identity_known"] = True
-            candidate["preview"] = ""
-            candidate["preview_truncated"] = True
-        route.fulfill(response=response, json=body)
-
-    page.route("**/api/preview*", catalog)
-    page.goto(f"{named_service}/fixture/repo?document=mixed.md")
-    button = page.locator('#region-candidates [data-region="1"]')
-    expect(button.locator("strong")).to_have_attribute("title", identifier)
-    expect(button).to_contain_text("Duplicate ID")
-    assert (
-        button.locator("strong").bounding_box()["height"]
-        < button.bounding_box()["height"]
-    )
-    button.click()
-    if width < 768:
-        page.locator("#region-preview-action").click()
-    expect(page.locator("#region-preview")).to_contain_text("preview limit")
-    expect(page.locator("#region-open")).to_be_enabled()
-    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")

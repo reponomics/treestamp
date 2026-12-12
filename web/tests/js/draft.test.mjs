@@ -57,11 +57,10 @@ test("anonymous region locators remain fixed while the draft ID changes or clear
   state.source.region = 3;
   state.draft_id = "new-name";
   state.initial_id = null;
-  const selected = address("pallets", "flask", ".", state).replace("#s=", "&region=3#s=");
+  const selected = address("pallets", "flask", ".", state);
   assert.equal(saveDraft(selected, storage), true);
-  assert.equal(saveDraft(selected.replace("region=3", "region=2"), storage), false);
   state.draft_id = null;
-  const cleared = address("pallets", "flask", ".", state).replace("#s=", "&region=3#s=");
+  const cleared = address("pallets", "flask", ".", state);
   assert.equal(saveDraft(cleared, storage), true);
   assert.equal(readDraft(storage).address, cleared);
 });

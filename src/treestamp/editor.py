@@ -247,12 +247,9 @@ class EditorController:
         path: str,
         *,
         treestamp_id: str | None = None,
-        region_index: int | None = None,
     ) -> EditorState:
         resolved = document_path(self.state.snapshot.repo, path)
-        artifact, saved = load_artifact(
-            resolved, treestamp_id=treestamp_id, region_index=region_index
-        )
+        artifact, saved = load_artifact(resolved, treestamp_id=treestamp_id)
         assert artifact is not None and saved is not None
         document = artifact.document
         root = self.state.snapshot.repo / document.settings.root
@@ -368,7 +365,7 @@ class EditorController:
             region_index = (
                 1
                 if self.state.source_format == "svg"
-                else resolve_region_index(prepared.content, treestamp_id=document.id)
+                else resolve_region_index(prepared.content)
             )
         result = publish_write(prepared)
         self._snapshots[result.path] = result
