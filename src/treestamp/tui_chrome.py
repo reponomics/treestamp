@@ -72,6 +72,7 @@ HELP = (
     "s               Cycle Unicode, ASCII, and ASCII +-- styles",
     "t               Include or remove the Maintained with treestamp trailer",
     "A               Align annotations in printed and SVG output",
+    "I               Set, change, or clear the treestamp ID",
     "",
     "OUTPUT",
     "v               Preview the printed tree",
@@ -97,6 +98,11 @@ HELP = (
 
 # Actions route through the app's existing handlers and availability checks.
 EDITOR_COMMANDS = (
+    (
+        "identifier",
+        "Set treestamp ID",
+        "Assign, change, or clear this treestamp's optional ID",
+    ),
     ("hide", "Hide / unhide selected entry", "Change whether this entry is printed"),
     ("annotate", "Edit selected entry's note", "Add, change, or remove its annotation"),
     (

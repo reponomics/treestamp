@@ -65,10 +65,12 @@ def replay_response(request: Request, machine: str | None) -> Response | None:
 
 
 def bind_session(request: Request, response: Response, machine: str | None) -> None:
-    """Only a successful load replaces the browser's existing session affinity."""
+    """Keep accepted loads and prepared region choices with their snapshot owner."""
     if machine is None or request.url.path != "/api/preview":
         return
-    if response.status_code != 200:
+    if response.status_code != 200 and not (
+        response.status_code == 409 and getattr(request.state, "selection_ready", False)
+    ):
         return
     response.set_cookie(COOKIE, machine, secure=True, httponly=True, samesite="lax")
     response.headers["Cache-Control"] = "private, no-store"

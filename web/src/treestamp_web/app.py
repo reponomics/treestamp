@@ -173,6 +173,9 @@ def create_app(
 
     @app.exception_handler(PreviewError)
     async def preview_error(request: Request, exc: PreviewError) -> JSONResponse:
+        request.state.selection_ready = (
+            exc.code == "selection_required" and exc.status == 409
+        )
         _log(
             "preview_rejected",
             status=exc.status,

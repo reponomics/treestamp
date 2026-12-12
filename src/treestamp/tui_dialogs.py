@@ -10,6 +10,8 @@ from textual.screen import ModalScreen
 from textual.widgets import Button, Input, Label, Static, TextArea
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from textual.app import ComposeResult
     from textual.binding import BindingType
 
@@ -63,6 +65,43 @@ class PromptScreen(ModalScreen[str | None]):
 
     def action_cancel(self) -> None:
         self.dismiss(None)
+
+
+class IdentifierScreen(PromptScreen):
+    """Edit metadata explicitly; generating a candidate does not apply it."""
+
+    def __init__(
+        self,
+        title: str,
+        value: str = "",
+        *,
+        description: str = "",
+        generate: Callable[[], str],
+    ) -> None:
+        super().__init__(title, value, description=description)
+        self.generate = generate
+
+    def on_mount(self) -> None:
+        self.query_one("#prompt-actions").mount(
+            Button("Assign ID", id="identifier-assign"), before=0
+        )
+        super().on_mount()
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        if event.button.id == "identifier-assign":
+            from treestamp.errors import MarkerError
+
+            event.stop()
+            event.prevent_default()
+            try:
+                candidate = self.generate()
+            except MarkerError as exc:
+                self.query_one("#prompt-description", Static).update(str(exc))
+                return
+            field = self.query_one(Input)
+            field.value = candidate
+            field.focus()
+            field.cursor_position = len(field.value)
 
 
 class ConfirmScreen(ModalScreen[bool]):

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from collections import OrderedDict
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING
 
 from treestamp_web.github import TooLargeError
@@ -28,6 +28,7 @@ class Snapshot:
     records: list[TreeRecord]
     default_branch: str | None
     blobs: dict[str, bytes]
+    region_documents: set[str] = field(default_factory=set)
 
 
 @dataclass
@@ -131,7 +132,10 @@ class SnapshotCache:
             # Concurrent URL loads may acquire facts for different subtrees or
             # documents. A later completion must retain both accepted sessions.
             snapshot = replace(
-                snapshot, blobs={**previous.snapshot.blobs, **snapshot.blobs}
+                snapshot,
+                blobs={**previous.snapshot.blobs, **snapshot.blobs},
+                region_documents=previous.snapshot.region_documents
+                | snapshot.region_documents,
             )
         if not self._fits(self._cost(snapshot)):
             raise TooLargeError("the snapshot exceeds the service's retention limits")

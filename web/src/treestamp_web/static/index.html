@@ -104,6 +104,14 @@
         <div class="entry-repository repository-context"><svg class="control-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h14v18H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Zm0 0v14h14M3 19a2 2 0 0 1 2-2"/></svg><p id="load-target" class="repository-identity"></p></div>
         <div id="source-browser" class="source-browser"></div>
       </div>
+      <details id="source-id-options">
+        <summary id="source-id-label">Treestamp ID (optional)</summary>
+        <div class="field">
+          <input id="source-id" type="text" aria-labelledby="source-id-label" autocomplete="off" spellcheck="false" placeholder="For example, project-overview">
+          <p class="group-note">Choose an ID to load one of several treestamps, or name a new tree.</p>
+          <label class="check"><input id="source-no-id" type="checkbox"><span>Create without an ID</span></label>
+        </div>
+      </details>
       <p id="reload-error" class="entry-error" role="alert" hidden></p>
       <div class="entry-browser-foot">
         <button id="source-create" class="primary" type="button" disabled>Create</button>
@@ -111,10 +119,30 @@
         <button id="source-load" class="primary" type="button" disabled>Load</button>
       </div>
     </section>
+    <section id="region-picker" class="entry-browser region-picker" aria-labelledby="region-picker-title" hidden>
+      <div class="entry-browser-head">
+        <div><h2 id="region-picker-title">Choose a treestamp</h2><p id="region-picker-document" class="group-note"></p></div>
+        <button id="region-picker-back" type="button">Back</button>
+      </div>
+      <div class="region-picker-body">
+        <div class="region-list-pane">
+          <div id="region-candidates" class="region-candidates" role="group" aria-label="Treestamps in this document"></div>
+          <button id="region-preview-action" class="primary" type="button" disabled>Preview selection</button>
+        </div>
+        <div class="region-preview-pane">
+          <h3 id="region-preview-heading" tabindex="-1">Stored tree</h3>
+          <pre id="region-preview"></pre>
+          <button id="region-open" class="primary" type="button" disabled>Open treestamp</button>
+        </div>
+      </div>
+      <p id="region-picker-error" class="entry-error" role="alert" hidden></p>
+    </section>
   </main>
 
   <input id="root" type="hidden" value=".">
   <input id="document" type="hidden" value="">
+  <input id="treestamp-id" type="hidden" value="">
+  <input id="treestamp-region" type="hidden" value="">
 
   <main id="workspace" class="workspace" hidden>
     <aside class="controls">
@@ -167,6 +195,15 @@
             <div class="field field-wide">
               <label class="check"><input id="align_annotations" name="align_annotations" type="checkbox"><span>Align annotations</span></label>
             </div>
+            <details id="editor-id-options" class="field-wide">
+              <summary>Treestamp ID</summary>
+              <div class="field">
+                <label for="draft-id">Treestamp ID</label>
+                <input id="draft-id" type="text" autocomplete="off" spellcheck="false" aria-describedby="draft-id-help">
+                <p id="draft-id-help" class="group-note">Optional. Use letters, digits, dots, underscores, or hyphens.</p>
+                <div class="meta-actions"><button id="draft-id-apply" type="button">Apply ID</button><button id="draft-id-assign" type="button">Assign ID</button></div>
+              </div>
+            </details>
             <div class="field field-wide">
               <label class="check" id="reveal-toggle"><input id="reveal" type="checkbox"> <span id="reveal-label">Reveal hidden entries</span></label>
               <button id="show-all" type="button" disabled>Unhide all</button>

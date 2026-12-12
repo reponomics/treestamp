@@ -28,6 +28,8 @@ _REQUEST_KEYS = {
     "decisions",
     "expanded",
     "reveal",
+    "id",
+    "region",
 }
 
 

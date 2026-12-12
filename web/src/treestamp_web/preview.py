@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import base64
-import binascii
 import json
 import posixpath
 import time
@@ -19,10 +18,13 @@ from treestamp.artifacts import Artifact, parse_artifact
 from treestamp.codec import format_counts, render_tree
 from treestamp.document import (
     Document,
+    SelectionRequired,
     extract_region,
+    generate_treestamp_id,
     prepare_content,
     render_region,
     validate_source_tree,
+    validate_treestamp_id,
 )
 from treestamp.errors import MarkerError
 from treestamp.maintenance import update
@@ -36,14 +38,24 @@ from treestamp.model import (
     validate_path,
 )
 from treestamp.reconcile import Reconciliation
-from treestamp.session import SessionState, TreeSession
+from treestamp.session import TreeSession
 from treestamp.sources import tree_from_records
-from treestamp.svg import SvgAppearance, render_svg_metadata
+from treestamp.svg import SvgAppearance
 from treestamp_web.cache import Snapshot, SnapshotCache
+from treestamp_web.envelope import Envelope as Envelope
+from treestamp_web.errors import PreviewError as PreviewError
 from treestamp_web.examples import bundled_default_branch, bundled_tree
-from treestamp_web.export import parse_appearance
 from treestamp_web.github import BODY_CAP, TooLargeError
 from treestamp_web.links import LinkError, Repository, parse_link, repository
+from treestamp_web.source_selection import (
+    artifact_baseline,
+    candidate_payload,
+    captured_region,
+    identifier_candidate,
+    record_region_provenance,
+    validate_captured_source,
+    validate_identifier_change,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -68,23 +80,20 @@ OPERATIONS = (
     "unhide",
     "unhide_all",
     "annotate",
+    "identifier",
+    "assign_identifier",
 )
-PARAMETERS = ("url", "owner", "repo", "ref", "root", "document")
-
-
-class PreviewError(Exception):
-    def __init__(
-        self,
-        status: int,
-        code: str,
-        message: str,
-        *,
-        retry_after: int | None = None,
-        extra: Mapping[str, object] | None = None,
-    ) -> None:
-        super().__init__(message)
-        self.status, self.code, self.retry_after = status, code, retry_after
-        self.extra = dict(extra or {})
+PARAMETERS = (
+    "url",
+    "owner",
+    "repo",
+    "ref",
+    "root",
+    "document",
+    "id",
+    "region",
+    "no_id",
+)
 
 
 def _path_text(value: object, what: str) -> str:
@@ -125,6 +134,28 @@ def _document(raw: str | None) -> str:
     return document
 
 
+def _treestamp_id(value: object) -> str | None:
+    try:
+        return validate_treestamp_id(value)
+    except MarkerError as exc:
+        raise PreviewError(400, "invalid_settings", str(exc)) from None
+
+
+def _region_index(value: object) -> int | None:
+    if value is None:
+        return None
+    if isinstance(value, str) and value.isascii() and value.isdecimal():
+        try:
+            value = int(value)
+        except ValueError:
+            raise PreviewError(
+                400, "invalid_settings", "region must be a positive integer"
+            ) from None
+    if type(value) is not int or value < 1:
+        raise PreviewError(400, "invalid_settings", "region must be a positive integer")
+    return value
+
+
 @dataclass(frozen=True)
 class PreviewRequest:
     repository: Repository
@@ -132,6 +163,9 @@ class PreviewRequest:
     document: str = DEFAULT_DOCUMENT
     explicit_document: bool = False
     notice: str | None = None
+    treestamp_id: str | None = None
+    region_index: int | None = None
+    no_id: bool = False
 
 
 def parse_request(params: Mapping[str, str | None]) -> PreviewRequest:
@@ -158,12 +192,38 @@ def parse_request(params: Mapping[str, str | None]) -> PreviewRequest:
             "invalid_link",
             "branches and tags are not supported; the editor reads the default branch",
         )
+    return _source_request(repo, params, notice)
+
+
+def _source_request(
+    repo: Repository, params: Mapping[str, str | None], notice: str | None
+) -> PreviewRequest:
+    identity = _treestamp_id(params.get("id"))
+    region_index = _region_index(params.get("region"))
+    if identity is not None and region_index is not None:
+        raise PreviewError(
+            400, "invalid_settings", "id and region are mutually exclusive"
+        )
+    if params.get("document") == "" and region_index is not None:
+        raise PreviewError(
+            400, "invalid_settings", "region selects an existing document"
+        )
+    no_id = params.get("no_id", "false")
+    if no_id not in ("true", "false"):
+        raise PreviewError(400, "invalid_settings", "no_id must be a boolean")
+    if no_id == "true" and (identity is not None or region_index is not None):
+        raise PreviewError(
+            400, "invalid_settings", "no_id cannot be combined with a selector"
+        )
     return PreviewRequest(
         repo,
         _root(params.get("root")),
         _document(params.get("document")),
         bool(params.get("document")),
         notice,
+        identity,
+        region_index,
+        no_id == "true",
     )
 
 
@@ -173,7 +233,11 @@ def parse_preview_body(data: object) -> PreviewRequest:
         raise PreviewError(400, "invalid_settings", "request body must be an object")
     params: dict[str, str | None] = {}
     for name, value in data.items():
-        if name in ("root", "document"):
+        if name == "no_id" and type(value) is bool:
+            params[name] = str(value).lower()
+        elif name == "region" and type(value) is int:
+            params[name] = str(value)
+        elif name in ("root", "document"):
             params[name] = _path_text(value, name)
         elif isinstance(value, str):
             params[name] = value
@@ -221,107 +285,6 @@ class Operation:
             raise PreviewError(400, "invalid_op", str(exc)) from None
 
 
-def _baseline(value: object) -> bytes | None:
-    if value is None:
-        return None
-    try:
-        if not isinstance(value, str):
-            raise ValueError
-        decoded = base64.b64decode(value, validate=True)
-        artifact = parse_artifact(decoded)
-        return (
-            render_svg_metadata(artifact.document, artifact.appearance).encode("utf-8")
-            if artifact.format == "svg"
-            else decoded
-        )
-    except (ValueError, binascii.Error, MarkerError):
-        raise PreviewError(400, "invalid_state", "invalid document baseline") from None
-
-
-def _session_identity(data: Mapping[str, object]) -> tuple[str, int]:
-    generation, revision = data["generation"], data["revision"]
-    if (
-        not isinstance(generation, str)
-        or not generation
-        or type(revision) is not int
-        or revision < 0
-    ):
-        raise PreviewError(
-            400, "invalid_state", "invalid session generation or revision"
-        )
-    return generation, revision
-
-
-@dataclass(frozen=True)
-class Envelope:
-    curation: SessionState
-    source: Mapping[str, object]
-    baseline: bytes | None
-    generation: str
-    revision: int = 0
-    initial_curation: SessionState | None = None
-    svg_appearance: SvgAppearance | None = None
-
-    def to_dict(self) -> dict[str, object]:
-        return {
-            "version": 1,
-            "curation": self.curation.to_dict(),
-            "source": dict(self.source),
-            "baseline": None
-            if self.baseline is None
-            else base64.b64encode(self.baseline).decode("ascii"),
-            "generation": self.generation,
-            "revision": self.revision,
-            **(
-                {"initial_curation": self.initial_curation.to_dict()}
-                if self.initial_curation is not None
-                else {}
-            ),
-            **(
-                {"svg_appearance": asdict(self.svg_appearance)}
-                if self.svg_appearance is not None
-                else {}
-            ),
-        }
-
-    @classmethod
-    def from_dict(cls, data: object) -> Envelope:
-        if (
-            not isinstance(data, dict)
-            or set(data) - {"initial_curation", "svg_appearance"}
-            != {"version", "curation", "source", "baseline", "generation", "revision"}
-            or data["version"] != 1
-        ):
-            raise PreviewError(400, "invalid_state", "invalid session envelope")
-        generation, revision = _session_identity(data)
-        decoded = _baseline(data["baseline"])
-        source = data["source"]
-        if not isinstance(source, dict):
-            raise PreviewError(400, "invalid_state", "invalid session source")
-        try:
-            appearance = (
-                parse_appearance(data["svg_appearance"])
-                if "svg_appearance" in data
-                else None
-            )
-            baseline_artifact = parse_artifact(decoded) if decoded is not None else None
-            if appearance is not None and (
-                baseline_artifact is None or baseline_artifact.format != "svg"
-            ):
-                raise MarkerError("SVG source appearance requires an SVG baseline")
-            if baseline_artifact is not None and baseline_artifact.format == "svg":
-                appearance = appearance or baseline_artifact.appearance
-            state = SessionState.from_dict(data["curation"])
-            initial = (
-                SessionState.from_dict(data["initial_curation"])
-                if "initial_curation" in data
-                else None
-            )
-        except MarkerError as exc:
-            raise PreviewError(400, "invalid_state", str(exc)) from None
-        return cls(state, source, decoded, generation, revision, initial, appearance)
-
-
 @dataclass(frozen=True)
 class OpRequest:
     repository: Repository
@@ -330,10 +293,33 @@ class OpRequest:
     op: Operation
     reveal: bool = False
     document: str = DEFAULT_DOCUMENT
+    treestamp_id: str | None = None
+    region_index: int | None = None
+
+
+def _draft_identifier(request: OpRequest, snapshot: Snapshot) -> str | None:
+    if request.op.type == "reset":
+        return request.envelope.initial_id
+    if request.op.type == "identifier":
+        return request.op.text or None
+    if request.op.type == "assign_identifier":
+        return identifier_candidate(snapshot, request.envelope)
+    return request.envelope.draft_id
+
+
+def _fresh_identifier(request: PreviewRequest) -> str | None:
+    if request.treestamp_id is not None:
+        return request.treestamp_id
+    return None if request.no_id else generate_treestamp_id()
 
 
 def _source(
-    repo: Repository, commit: str, root: str, document: str
+    repo: Repository,
+    commit: str,
+    root: str,
+    document: str,
+    treestamp_id: str | None = None,
+    region_index: int | None = None,
 ) -> dict[str, object]:
     return {
         "owner": repo.owner,
@@ -341,6 +327,8 @@ def _source(
         "commit": commit,
         "root": path_value(root),
         "document": path_value(document),
+        **({"id": treestamp_id} if treestamp_id is not None else {}),
+        **({"region": region_index} if region_index is not None else {}),
     }
 
 
@@ -369,15 +357,20 @@ def parse_op_request(data: object) -> OpRequest:
         "state",
         "op",
         "reveal",
+        "id",
+        "region",
     }:
         raise PreviewError(400, "invalid_op", "unknown request fields")
     repo = _operation_repository(data)
     root = _root(_path_text(data.get("root", "."), "root"))
     document = _document(_path_text(data.get("document", DEFAULT_DOCUMENT), "document"))
+    identity = _treestamp_id(data.get("id"))
+    region_index = _region_index(data.get("region"))
     op = Operation.from_dict(data.get("op"))
     envelope = Envelope.from_dict(data.get("state"))
     if (
-        envelope.source != _source(repo, repo.ref, root, document)
+        envelope.source
+        != _source(repo, repo.ref, root, document, identity, region_index)
         or envelope.curation.settings.root != root
         or (
             envelope.initial_curation is not None
@@ -390,7 +383,7 @@ def parse_op_request(data: object) -> OpRequest:
     reveal = data.get("reveal", False)
     if not isinstance(reveal, bool):
         raise PreviewError(400, "invalid_op", "reveal must be a boolean")
-    return OpRequest(repo, root, envelope, op, reveal, document)
+    return OpRequest(repo, root, envelope, op, reveal, document, identity, region_index)
 
 
 def _row(session: TreeSession, node: Node, depth: int) -> dict[str, object]:
@@ -452,6 +445,12 @@ class Preview:
         query = {"root": root} if isinstance(root, str) else {}
         if isinstance(document, str) and document != DEFAULT_DOCUMENT:
             query["document"] = document
+        source = self.state.get("source")
+        if isinstance(source, dict):
+            if type(source.get("region")) is int:
+                query["region"] = str(source["region"])
+            elif isinstance(source.get("id"), str):
+                query["id"] = source["id"]
         path = (
             f"/{self.repository.owner}/{self.repository.name}@{self.commit}"
             f"?{urlencode(query)}"
@@ -553,16 +552,23 @@ def _check_plain_document(content: bytes, document: str) -> None:
 
 def _loaded_document(
     content: bytes, request: PreviewRequest
-) -> tuple[Artifact, bytes] | None:
+) -> tuple[Artifact, bytes, int | None] | None:
     try:
-        parsed = parse_artifact(content, location=request.document, allow_absent=True)
+        parsed = parse_artifact(
+            content,
+            location=request.document,
+            allow_absent=True,
+            treestamp_id=request.treestamp_id,
+            region_index=request.region_index,
+        )
         if parsed is not None:
-            baseline = (
-                render_svg_metadata(parsed.document, parsed.appearance).encode("utf-8")
-                if parsed.format == "svg"
-                else extract_region(content, location=request.document)
+            baseline = artifact_baseline(parsed, content)
+            region = captured_region(
+                parsed, content, explicit_region=request.region_index is not None
             )
-            return parsed, baseline
+            return parsed, baseline, region
+    except SelectionRequired:
+        raise
     except MarkerError as exc:
         raise PreviewError(422, "curation", str(exc)) from None
     if request.explicit_document:
@@ -604,11 +610,67 @@ class PreviewService:
     async def preview(self, request: PreviewRequest) -> Preview:
         repo = request.repository
         snapshot, acquired = await self._preview_snapshot(repo)
-        loaded = await self._load_document(snapshot, request, acquired)
+        loaded = await self._load_opening_document(snapshot, request, acquired)
+        if loaded is not None and request.no_id:
+            raise PreviewError(
+                400, "invalid_settings", "no_id applies only to a fresh treestamp"
+            )
+        selected_document = request.document if loaded is not None else ""
         root = request.root if loaded is None else loaded[0].document.settings.root
         if loaded is None:
             _require_new_root(snapshot, root)
-        target = await self._target(repo, snapshot, root, acquired)
+        # A region chooser continues an explicit open against cached, validated
+        # document bytes. Resolve remaining facts only by this pinned tree's SHAs;
+        # ordinary operations and restores remain strictly cache-only.
+        acquire_target = (
+            acquired or loaded is not None and request.region_index is not None
+        )
+        if acquire_target and not acquired:
+            snapshot = replace(
+                snapshot,
+                blobs=dict(snapshot.blobs),
+                region_documents=set(snapshot.region_documents),
+            )
+        if loaded is not None and loaded[2] is not None:
+            record_region_provenance(snapshot, selected_document, loaded[0])
+        target = await self._target(repo, snapshot, root, acquire_target)
+        result = self._compose_opening(request, snapshot, target, loaded)
+        if acquire_target:
+            self._snapshots.put(repo, snapshot)
+        return result
+
+    async def _load_opening_document(
+        self, snapshot: Snapshot, request: PreviewRequest, acquired: bool
+    ) -> tuple[Artifact, bytes, int | None] | None:
+        try:
+            return await self._load_document(snapshot, request, acquired)
+        except SelectionRequired as exc:
+            if acquired:
+                self._snapshots.put(request.repository, snapshot)
+            raise PreviewError(
+                409,
+                "selection_required",
+                str(exc),
+                extra={
+                    "candidates": candidate_payload(exc.choices),
+                    "source": {
+                        "owner": request.repository.owner,
+                        "repo": request.repository.name,
+                        "ref": snapshot.resolved.commit,
+                        "root": path_value(request.root),
+                        "document": path_value(request.document),
+                    },
+                },
+            ) from None
+
+    def _compose_opening(
+        self,
+        request: PreviewRequest,
+        snapshot: Snapshot,
+        target: _Target,
+        loaded: tuple[Artifact, bytes, int | None] | None,
+    ) -> Preview:
+        root = target.root
         settings = (
             Settings(root=root) if loaded is None else loaded[0].document.settings
         )
@@ -616,9 +678,17 @@ class PreviewService:
         if loaded is None:
             session = TreeSession(target.node, Settings(root=root))
             baseline = None
+            identifier = _fresh_identifier(request)
+            selected_document = ""
+            appearance = None
+            warnings: list[str] = []
         else:
-            artifact, baseline = loaded
+            artifact, baseline, _ = loaded
             document = artifact.document
+            identifier = document.id
+            selected_document = request.document
+            appearance = artifact.appearance if artifact.format == "svg" else None
+            warnings = list(artifact.warnings)
             hidden = frozenset(tree_path(path, root) for path in document.hidden)
             curated = update(
                 document.tree, target.node, document.settings, hidden=hidden
@@ -626,25 +696,29 @@ class PreviewService:
             session = TreeSession(target.node, document.settings, curated, hidden)
         envelope = Envelope(
             session.state(),
-            _source(repo, snapshot.resolved.commit, root, request.document),
+            _source(
+                request.repository,
+                snapshot.resolved.commit,
+                root,
+                selected_document,
+                identifier,
+                loaded[2] if loaded is not None else None,
+            ),
             baseline,
             str(uuid.uuid4()),
             initial_curation=session.state(),
-            svg_appearance=(
-                loaded[0].appearance
-                if loaded is not None and loaded[0].format == "svg"
-                else None
-            ),
+            svg_appearance=appearance,
+            draft_id=identifier,
+            initial_id=identifier,
         )
         result = self._compose(
-            repo,
+            request.repository,
             target,
             session,
-            request.document,
+            selected_document,
             envelope,
             opening=True,
-            warnings=([request.notice] if request.notice else [])
-            + (list(loaded[0].warnings) if loaded is not None else []),
+            warnings=([request.notice] if request.notice else []) + warnings,
         )
         if loaded is not None:
             from treestamp_web.placement import summary
@@ -652,14 +726,13 @@ class PreviewService:
             review = Reconciliation(loaded[0].document.tree, session)
             if review.total:
                 result = replace(result, placement=summary(review, session))
-        if acquired:
-            self._snapshots.put(repo, snapshot)
         return result
 
     async def apply(self, request: OpRequest) -> Preview:
         snapshot = self._cached_snapshot(request.repository)
         if snapshot is None:
             raise _snapshot_unavailable()
+        validate_captured_source(snapshot, request.envelope)
         target = await self._target(request.repository, snapshot, request.root, False)
         initial = request.envelope.initial_curation or request.envelope.curation
         self._preflight(target.node, request.envelope.curation.settings)
@@ -676,12 +749,19 @@ class PreviewService:
             assert request.envelope.baseline is not None
             appearance = parse_artifact(request.envelope.baseline).appearance
         request.op.apply(session)
+        try:
+            identifier = validate_identifier_change(
+                snapshot, request.envelope, _draft_identifier(request, snapshot)
+            )
+        except MarkerError as exc:
+            raise PreviewError(400, "invalid_op", str(exc)) from None
         envelope = replace(
             request.envelope,
             curation=session.state(),
             revision=request.envelope.revision + int(request.op.type != "restore"),
             initial_curation=initial,
             svg_appearance=appearance,
+            draft_id=identifier,
         )
         result = self._compose(
             request.repository,
@@ -702,6 +782,7 @@ class PreviewService:
         snapshot = self._cached_snapshot(opening.repository)
         if snapshot is None:
             raise _snapshot_unavailable()
+        validate_captured_source(snapshot, opening.envelope)
         target = await self._target(opening.repository, snapshot, opening.root, False)
         self._preflight(target.node, opening.envelope.curation.settings)
         session, review = replay(target.node, request)
@@ -723,14 +804,18 @@ class PreviewService:
 
     async def _load_document(
         self, snapshot: Snapshot, request: PreviewRequest, acquired: bool
-    ) -> tuple[Artifact, bytes] | None:
+    ) -> tuple[Artifact, bytes, int | None] | None:
         if not request.document:
             return None
         record = next(
             (row for row in snapshot.records if row.path == request.document), None
         )
         if record is None:
-            if request.explicit_document:
+            if (
+                request.explicit_document
+                or request.treestamp_id is not None
+                or request.region_index is not None
+            ):
                 raise PreviewError(
                     404,
                     "not_found",
@@ -801,6 +886,7 @@ class PreviewService:
             records,
             metadata.default_branch,
             dict(previous.blobs) if previous is not None else {},
+            set(previous.region_documents) if previous is not None else set(),
         )
         return snapshot, True
 
@@ -847,7 +933,12 @@ class PreviewService:
         hidden = frozenset(
             repo_path(path, target.root) for path in session.saved_hidden()
         )
-        printed = Document(tree, session.settings, hidden)
+        printed = Document(
+            tree,
+            session.settings,
+            hidden,
+            id=envelope.draft_id,
+        )
         try:
             baseline = (
                 parse_artifact(envelope.baseline)
@@ -859,8 +950,15 @@ class PreviewService:
                 # Preserve authored Markdown formatting for copying, independently
                 # of the decoded model comparison used by the hosted editor.
                 assert envelope.baseline is not None
-                content = prepare_content(printed, target.root, envelope.baseline)
-                region = extract_region(content).decode("utf-8-sig", "surrogateescape")
+                content = prepare_content(
+                    printed,
+                    target.root,
+                    envelope.baseline,
+                    region_index=1,
+                )
+                region = extract_region(content, region_index=1).decode(
+                    "utf-8-sig", "surrogateescape"
+                )
             else:
                 region = render_region(printed)
             rendered_tree = render_tree(printed.tree, printed.settings)

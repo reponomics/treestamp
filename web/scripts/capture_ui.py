@@ -251,6 +251,41 @@ def show_expired_draft(page: Page, url: str) -> None:
         page.unroute(pattern)
 
 
+def show_named_folder(page: Page, repo: str) -> None:
+    show_picker(page, repo)
+    page.locator('.source-row[data-path="docs"] .source-name').click()
+    page.locator("#source-id-options summary").click()
+    page.locator("#source-id").fill("docs-overview")
+
+
+def show_named_tree(page: Page) -> None:
+    page.locator("#source-create").click()
+    visible(page, "#workspace")
+    visible(page, "#rows .row")
+
+
+def show_id_metadata(page: Page) -> None:
+    page.locator("#tab-editor").click()
+    show_settings(page)
+    page.locator("#editor-id-options > summary").click()
+    visible(page, "#draft-id")
+
+
+def show_region_choices(page: Page, url: str, repo: str) -> None:
+    page.goto(url)
+    show_picker(page, repo)
+    page.locator('.source-row[data-path="multiple.md"] .source-name').click()
+    page.locator("#source-load").click()
+    visible(page, "#region-candidates")
+
+
+def show_region_preview(page: Page) -> None:
+    page.locator("#region-candidates button").first.click()
+    if page.locator("#region-preview-action").is_visible():
+        page.locator("#region-preview-action").click()
+    visible(page, "#region-preview")
+
+
 def capture_profile(
     browser: Browser,
     args: argparse.Namespace,
@@ -289,6 +324,12 @@ def capture_profile(
         ("failed-load", lambda: show_load_error(page)),
         ("placement-tree", lambda: show_placement_tree(page)),
         ("expired-draft", lambda: show_expired_draft(page, args.url)),
+        ("picker-named", lambda: show_named_folder(page, args.repo)),
+        ("named-tree", lambda: show_named_tree(page)),
+        ("named-markdown", lambda: show_markdown(page)),
+        ("id-metadata", lambda: show_id_metadata(page)),
+        ("region-list", lambda: show_region_choices(page, args.url, args.repo)),
+        ("region-preview", lambda: show_region_preview(page)),
     ]
     if name == "phone":
         actions.insert(1, ("welcome-narrow", lambda: show_welcome(page, args.url)))

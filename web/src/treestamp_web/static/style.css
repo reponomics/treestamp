@@ -211,6 +211,9 @@ p { margin: 0; }
 .entry-error { color: var(--error-ink); overflow-wrap: anywhere; }
 .entry-browser-foot { display: flex; justify-content: space-between; align-items: center; gap: var(--s2); }
 #source-progress { color: var(--ink-secondary); }
+#source-id-options { flex: none; }
+#source-id-options > summary { cursor: pointer; font-weight: var(--weight-strong); }
+#source-id-options[open] > summary { margin-bottom: var(--s2); }
 @media (max-width: 47.999rem) {
   .entry-browser-head { gap: var(--s2); }
   .entry-browser-head button { padding-inline: var(--s2); }
@@ -664,6 +667,23 @@ pre {
 .source-row[aria-disabled="true"] { cursor: default; color: var(--ink-secondary); }
 .source-row:focus-visible { outline: 2px solid var(--focus-ring, var(--accent)); outline-offset: -2px; }
 .source-name { white-space: pre; }
+.region-picker-body { display: grid; grid-template-columns: minmax(14rem, 2fr) minmax(0, 3fr); gap: var(--s4); }
+.region-candidates { display: grid; gap: var(--s2); max-height: 48dvh; overflow: auto; }
+.region-candidates > button { white-space: normal; display: flex; flex-direction: column; align-items: flex-start; text-align: left; gap: var(--s1); width: 100%; }
+.region-candidates > button strong { font-family: var(--mono); overflow-wrap: anywhere; max-width: 100%; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.region-candidates > button[aria-pressed="true"] { outline: 2px solid var(--accent); outline-offset: -2px; }
+.region-candidates > button span { font-size: var(--t-sm); font-weight: var(--weight-body); overflow-wrap: anywhere; max-width: 100%; }
+.region-candidate-error { color: var(--error-ink); }
+.region-preview-pane { min-width: 0; }
+.region-preview-pane h3 { margin-bottom: var(--s2); }
+#region-preview { max-height: 48dvh; min-height: 12rem; margin-bottom: var(--s3); }
+#region-preview-action { display: none; }
+@media (max-width: 47.999rem) {
+  .region-picker-body { grid-template-columns: minmax(0, 1fr); }
+  #region-preview-action { display: block; margin-top: var(--s3); }
+  .region-picker[data-step="list"] .region-preview-pane,
+  .region-picker[data-step="preview"] .region-list-pane { display: none; }
+}
 .source-row[data-kind="dir"] .source-name { font-weight: var(--weight-strong); }
 .row.hidden-row .name, .row.hidden-row .counts { text-decoration: line-through; }
 /* Match terminal tree geometry: four character cells per level. The vertical

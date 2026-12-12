@@ -214,7 +214,7 @@ def test_export_publish_failure_preserves_original(repo, monkeypatch):
     def fail(*args):
         raise OSError("disk failure")
 
-    monkeypatch.setattr("treestamp.document.os.replace", fail)
+    monkeypatch.setattr("treestamp.document_io.os.replace", fail)
     with pytest.raises(OSError, match="disk failure"):
         publish_write(prepared)
     assert destination.read_text(encoding="utf-8") == "preserve me"

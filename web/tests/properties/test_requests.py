@@ -25,7 +25,7 @@ from treestamp_web.preview import (
 from .strategies import lenient_json_values, mutations
 
 
-def _request_body() -> dict[str, Any]:
+def _request_body(treestamp_id: str | None = None) -> dict[str, Any]:
     """A parser input needs no repository acquisition or server cache."""
     source = {
         "owner": "o",
@@ -33,18 +33,27 @@ def _request_body() -> dict[str, Any]:
         "commit": "a" * 40,
         "root": ".",
         "document": "README.md",
+        **({"id": treestamp_id} if treestamp_id is not None else {}),
     }
     settings = Settings()
     tree = Node(".", "", KIND_DIR, (Node("file", "file", KIND_FILE),))
-    baseline = render_region(Document(tree, settings)).encode("utf-8")
+    baseline = render_region(Document(tree, settings, id=treestamp_id)).encode("utf-8")
     state = SessionState(settings, frozenset(), frozenset(), {})
-    envelope = Envelope(state, source, baseline, "opening")
+    envelope = Envelope(
+        state,
+        source,
+        baseline,
+        "opening",
+        draft_id=treestamp_id,
+        initial_id=treestamp_id,
+    )
     return {
         "owner": source["owner"],
         "repo": source["repo"],
         "ref": source["commit"],
         "root": source["root"],
         "document": source["document"],
+        **({"id": treestamp_id} if treestamp_id is not None else {}),
         "state": envelope.to_dict(),
         "reveal": False,
     }
@@ -83,7 +92,14 @@ def test_query_parser_handles_arbitrary_parameters_without_internal_errors(
 
 @given(st.data())
 def test_nearly_valid_requests_do_not_leak_internal_errors(data: st.DataObject) -> None:
-    opening = _request_body()
+    opening = _request_body(
+        data.draw(
+            st.one_of(
+                st.none(),
+                st.from_regex(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,15}", fullmatch=True),
+            )
+        )
+    )
     operation = {
         **opening,
         "op": data.draw(

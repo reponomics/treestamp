@@ -3,13 +3,13 @@
 ## Commands
 
 ```text
-treestamp [--print]
-treestamp new [DIRECTORY] [--print]
-treestamp load [DOCUMENT] [--print]
-treestamp check [DOCUMENT]
-treestamp update [DOCUMENT] [--skip-notes-transfer]
-treestamp export [--load DOCUMENT] --format svg (--stdout | --output PATH) [--theme adaptive|light|dark] [--icons | --no-icons] [--replace]
-treestamp export [--load DOCUMENT] --format markdown --stdout
+treestamp [--id ID | --region N] [--print]
+treestamp new [DIRECTORY] [--id ID | --no-id] [--print]
+treestamp load [DOCUMENT] [--id ID | --region N] [--print]
+treestamp check [DOCUMENT] [--id ID | --region N]
+treestamp update [DOCUMENT] [--id ID | --region N] [--skip-notes-transfer]
+treestamp export [--load DOCUMENT] [--id ID | --region N] --format svg (--stdout | --output PATH) [--theme adaptive|light|dark] [--icons | --no-icons] [--replace]
+treestamp export [--load DOCUMENT] [--id ID | --region N] --format markdown --stdout
 treestamp help [COMMAND]
 treestamp --version
 treestamp --help
@@ -20,6 +20,28 @@ The CLI is designed such that when it is invoked with implicit arguments or comm
 Paths can be absolute or relative to cwd and can select another checkout. `new` requires an existing directory; use `load` for a document. Paths may include `..` but cannot pass through symlinks. To work inside a nested repository or initialized submodule, select it directly; a parent repository's tree cannot extend into it.
 
 New trees and updates use a snapshot of the Git index. Stage additions, deletions, and renames before creating or updating a treestamp. The editor keeps that snapshot for the session. SVG export can explicitly add its newly saved path to the draft and stage that SVG; this targeted operation does not load unrelated index changes or provide a general refresh command.
+
+## Multiple treestamps
+
+Fresh treestamps receive an ID such as `ts-k7qm`: `ts-` plus four random lowercase Base32 characters. Use `treestamp new --id overview` to choose a name, or `treestamp new --no-id` for an anonymous tree. Independent creation generates a new ID; loading, editing, changing the root, saving, copying, and exporting preserve it. Explicit anonymous creation or naming also supports reproducible command-line output.
+
+IDs are optional, case-sensitive, nonempty strings of ASCII letters, digits, dots, underscores, or hyphens, in any order. There is no required prefix or leading character. Use `--id=-` for a name that looks like an option. Both editors let you assign, change, or clear an ID. In the terminal, press `I` or search for **Set treestamp ID**; **Assign ID** fills a candidate and **Apply** accepts it. In the web metadata controls, **Assign ID** generates and applies a name immediately; **Apply ID** accepts a typed value. Clearing omits the TOML `id` field. Existing anonymous treestamps remain anonymous until explicitly named.
+
+A file may contain any mixture of named and anonymous treestamps. A sole region opens without a selector. A unique requested ID selects its region even beside anonymous regions or unrelated duplicate IDs. An interactive load needing a choice opens a picker with source order, ID, root, line range, and a read-only preview of the stored tree before automatic updates. Narrow layouts use separate list and preview steps. Damaged candidates remain visible with diagnostics and cannot be opened normally; long previews indicate truncation.
+
+Headless operations require an unambiguous selection. Select by ID or by the one-based position among recognized marker pairs, never both:
+
+```bash
+treestamp load README.md --id overview --print
+treestamp load README.md --region 2 --print
+treestamp check README.md --id overview
+treestamp update README.md --region 2
+treestamp export --load README.md --id overview --format svg --stdout
+```
+
+An unknown explicit selector never selects another region or creates a new tree. Duplicate requested IDs require an explicit region choice. Unreadable sibling metadata can prevent proving an ID unique, while a healthy region can still be selected by position. Malformed boundary markers remain an error. SVG files contain one treestamp and accept a matching ID or `--region 1`.
+
+Changing a loaded ID edits the originally selected region; it does not select a different write target. Assigning a new nonempty ID or inserting a named region checks for collisions in the known destination. Content-only edits preserve unrelated pre-existing naming problems, and clearing an ID or inserting an anonymous region is allowed. Commands preserve sibling bytes and still reject intervening file changes. See [Document format](design.md#document-format) for the source and publication rules.
 
 ## Interactive editor
 
@@ -50,6 +72,7 @@ Press `Ctrl+P` or click the header menu to search editor commands or change the 
 | `a` | Edit the selected entry's annotation |
 | `c`, `s`, `t` | Toggle counts, cycle Unicode/ASCII/ASCII `+--` style, toggle attribution footer |
 | `A` | Align annotations in generated text and SVG output |
+| `I` | Assign, change, or clear the treestamp ID (also in the command palette) |
 | `w` | Insert a new treestamp into a document, or write back to the loaded Markdown or SVG document |
 | `e` | Choose SVG theme and file-type icons, save or copy, then optionally insert an image |
 | `v`, `y`, `p` | Preview text, copy Markdown, print Markdown and exit |
@@ -63,7 +86,7 @@ Transferring a directory also carries its pending annotated descendants recursiv
 
 `u` undoes the last decision, including every note carried by a directory transfer. Resolving the queue opens the editor automatically. Escape skips remaining items and starts editing. Transfer is a one-time step for each document load; skipped notes are omitted when writing.
 
-For a new tree, press `w` to select a document in the file picker rooted at the target repository. The picker identifies the repository root and accepts paths relative to it, independently of the directory where treestamp was launched. It suggests a root README when available and initially shows Markdown and text documents; **Show all files** reveals other Git-visible candidates. Choose an existing UTF-8 text document, then use the arrow keys or mouse in the numbered source view to select a line. Enter or Insert writes the complete Markdown treestamp **before** that line. End of file selects an append position, including for an empty document. Escape returns to the document picker; cancelling leaves both the document and draft unchanged. If the file changes while you are choosing a line, insertion stops and offers Reopen document to read its current contents without leaving the line-selection step. Choose the insertion line again before retrying. After insertion, the document becomes the write target and subsequent `w` presses update its treestamp. Choose an ordinary Markdown location outside code fences; this initial insertion flow does not detect existing treestamps or validate fence placement. SVG files are not valid destination documents for Markdown insertion.
+For a new tree, press `w` to select a document in the file picker rooted at the target repository. The picker identifies the repository root and accepts paths relative to it, independently of the directory where treestamp was launched. It suggests a root README when available and initially shows Markdown and text documents; **Show all files** reveals other Git-visible candidates. Choose an existing UTF-8 text document, then use the arrow keys or mouse in the numbered source view to select a line. Enter or Insert writes the complete Markdown treestamp **before** that line. End of file selects an append position, including for an empty document. Escape returns to the document picker; cancelling leaves both the document and draft unchanged. If the file changes while you are choosing a line, insertion stops and offers Reopen document to read its current contents without leaving the line-selection step. Choose the insertion line again before retrying. After insertion, the document becomes the write target and subsequent `w` presses update its treestamp. Insertion rejects locations inside code fences or another treestamp and checks a newly inserted nonempty ID against the destination’s other regions. SVG files are not valid destination documents for Markdown insertion.
 
 Copy Markdown and Print also produce the complete block, including markers and configuration, for manual insertion. Write to document updates the loaded source: it preserves surrounding Markdown prose or replaces the complete SVG from its embedded data. Unwritten changes require confirmation before quitting.
 

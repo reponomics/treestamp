@@ -37,6 +37,35 @@ test("the latest accepted session replaces the one current draft", () => {
   assert.equal(readDraft(storage).address, replacement);
 });
 
+test("named drafts require the same ID in the captured source and URL", () => {
+  const storage = memoryStorage();
+  const state = capturedState();
+  const id = `Tree_${Math.random().toString(36).slice(2)}`;
+  state.source.id = id;
+  const named = address("pallets", "flask", ".", state).replace("#s=", `&id=${id}#s=`);
+  assert.equal(saveDraft(named, storage), true);
+  assert.equal(readDraft(storage).address, named);
+  for (const invalid of [named.replace(`&id=${id}`, ""), named.replace(`&id=${id}`, "&id=other"), named.replace(`&id=${id}`, "&id=")]) {
+    assert.equal(saveDraft(invalid, storage), false);
+    assert.equal(readDraft(storage).address, named);
+  }
+});
+
+test("anonymous region locators remain fixed while the draft ID changes or clears", () => {
+  const storage = memoryStorage();
+  const state = capturedState();
+  state.source.region = 3;
+  state.draft_id = "new-name";
+  state.initial_id = null;
+  const selected = address("pallets", "flask", ".", state).replace("#s=", "&region=3#s=");
+  assert.equal(saveDraft(selected, storage), true);
+  assert.equal(saveDraft(selected.replace("region=3", "region=2"), storage), false);
+  state.draft_id = null;
+  const cleared = address("pallets", "flask", ".", state).replace("#s=", "&region=3#s=");
+  assert.equal(saveDraft(cleared, storage), true);
+  assert.equal(readDraft(storage).address, cleared);
+});
+
 test("returning to the app or the matching bare repository restores the current draft", () => {
   const storage = memoryStorage();
   saveDraft(address(), storage);

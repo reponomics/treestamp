@@ -11,9 +11,12 @@ import {
   DEFAULT_DOCUMENT,
   addressFor,
   capturedValues,
+  draftId,
+  generateTreestampId,
   displayPath,
   pathKey,
   hintFor,
+  isPristineExampleState,
   opBody,
   parseRoute,
   previewParams,
@@ -22,9 +25,11 @@ import {
   rowName,
   rowSuffix,
   settingsFromValues,
+  sourceQueryMatches,
   treeNavigation,
   valuesFromQuery,
   valuesFromSettings,
+  validTreestampId,
 } from "./logic.js";
 
 const fields = {
@@ -35,6 +40,8 @@ const fields = {
   attribution: document.getElementById("attribution"),
   align_annotations: document.getElementById("align_annotations"),
   document: document.getElementById("document"),
+  id: document.getElementById("treestamp-id"),
+  region: document.getElementById("treestamp-region"),
 };
 const visitRepo = document.getElementById("visit-repo");
 const status = document.getElementById("status");
@@ -102,6 +109,8 @@ function formValues() {
     align_annotations: fields.align_annotations.checked,
     root: fields.root.value,
     document: fields.document.value,
+    id: fields.id.value,
+    region: fields.region.value,
   };
 }
 
@@ -120,12 +129,18 @@ function setValues(values) {
   if ("align_annotations" in values) fields.align_annotations.checked = values.align_annotations;
   if ("root" in values) fields.root.value = values.root;
   if ("document" in values) fields.document.value = values.document;
+  if ("id" in values) fields.id.value = values.id;
+  if ("region" in values) fields.region.value = values.region || "";
 }
 
 function showSettings(data, preserveSource) {
   const values = valuesFromSettings(data.state.curation.settings);
   if (preserveSource) delete values.root;
-  else values.document = displayPath(data.document);
+  else {
+    values.document = displayPath(data.document);
+    values.id = data.state.source.id || "";
+    values.region = data.state.source.region || "";
+  }
   setValues(values);
 }
 
@@ -412,8 +427,14 @@ function render(data, opening = false) {
 function presentPreview(data, prepared) {
   presented = { data, prepared };
   rowsList.classList.toggle("align-annotations", Boolean(data.state.curation.settings.align_annotations));
-  document.getElementById("tree-document").textContent = displayPath(data.document);
-  document.querySelector(".canvas-caption").hidden = !data.document;
+  const identity = draftId(data.state);
+  document.getElementById("draft-id").value = identity ?? "";
+  document.getElementById("draft-id").removeAttribute("aria-invalid");
+  document.getElementById("draft-id").setCustomValidity("");
+  document.getElementById("draft-id-assign").hidden = identity !== null;
+  const sourceContext = displayPath(data.document) || (identity ? "New treestamp" : "");
+  document.getElementById("tree-document").textContent = sourceContext + (identity ? ` · ID: ${identity}` : "");
+  document.querySelector(".canvas-caption").hidden = !data.document && !identity;
   status.textContent = "";
 
   document.querySelectorAll("[data-repo-branch]").forEach((node) => { node.textContent = data.repository.default_branch || "Unavailable"; });
@@ -457,11 +478,13 @@ function rememberPreviewDOM() {
   // when there was no accepted tree yet (for example, a saved draft on startup).
   const containers = [rowsList, region, document.getElementById("active-repository")];
   const contents = containers.map((node) => [node, [...node.childNodes]]);
+  const savedID = document.getElementById("draft-id").value;
   const nodes = [
     rowsList, document.getElementById("tree-document"), document.querySelector(".canvas-caption"),
     status, visitRepo, repoInfo, errorPanel,
     document.getElementById("reset-tree"), document.getElementById("tree-attribution"),
     copy, copyLabel, copyStatus, revealLabel, showAll, rowNote, rowVisibility, selectedPathLabel,
+    document.getElementById("draft-id-assign"),
     ...document.querySelectorAll("[data-repo-branch], [data-repo-commit]"),
   ];
   const attributes = nodes.map((node) => [node, [...node.attributes].map(({ name, value }) => [name, value])]);
@@ -469,6 +492,7 @@ function rememberPreviewDOM() {
   // discard its icon and other child elements.
   const labels = nodes.filter((node) => !node.children.length).map((node) => [node, node.textContent]);
   return () => {
+    document.getElementById("draft-id").value = savedID;
     for (const [node, children] of contents) node.replaceChildren(...children);
     for (const [node, saved] of attributes) {
       for (const attribute of [...node.attributes]) node.removeAttribute(attribute.name);
@@ -559,6 +583,10 @@ async function acceptResponse(body, opening, ticket) {
 
 function rejectResponse(body, responseStatus) {
   const error = (body && body.error) || {};
+  if (error.code === "selection_required" && error.source && Array.isArray(error.candidates)) {
+    entryFlow.selectRegions(error.source, error.candidates);
+    return false;
+  }
   const message = error.message || `The service returned status ${responseStatus}.`;
   const hint = error.code === "snapshot_unavailable" && !editor?.rows.length
     ? document.getElementById("entry").hidden
@@ -808,13 +836,13 @@ rowsList.addEventListener("keydown", (event) => {
 });
 
 const entryFlow = new EntryFlow({
-  onCreate({ url, root }) {
-    return preview({ url, root, document: "" });
+  onCreate({ url, root, id, no_id }) {
+    return preview({ url, root, document: "", ...(no_id ? { no_id: true } : { id }) });
   },
-  onOpen({ url, document }) {
-    return preview({ url, document });
+  onOpen({ url, owner, repo, ref, document, id, region }) {
+    return preview({ ...(url ? { url } : { owner, repo, ref }), document, ...(region ? { region } : id ? { id } : {}) });
   },
-  onExample() { loadExample("treestamp"); },
+  onExample() { loadExample("treestamp", { fresh: true }); },
   onCancel: resumeSession,
 });
 
@@ -849,12 +877,12 @@ async function resumeSession() {
   if (!pendingDraft || entryFlow.busy) return;
   const address = new URL(pendingDraft.address, window.location.origin);
   const example = exampleAt(pendingDraft.address);
-  if (example) { loadExample(example[0]); return; }
+  if (example) { loadExample(example[0], { state: example[2] }); return; }
   const { owner, repo, sha, saved } = parseRoute(address.pathname, address.hash);
   const values = capturedValues(saved);
   editor = { owner, repo, ref: sha, root: saved.source.root, document: saved.source.document, state: saved, rows: [], loaded: false };
   fields.url.value = `${owner}/${repo}`;
-  setValues(values);
+  setValues({ ...values, id: saved.source.id || "", region: saved.source.region || "" });
   entryFlow.clearError();
   entryFlow.setBusy(true);
   try {
@@ -890,7 +918,7 @@ async function resetTree() {
   const example = Object.entries(EXAMPLES).find(([, data]) =>
     data.state.generation === editor.state.generation);
   if (example) {
-    loadExample(example[0]);
+    loadExample(example[0], { id: Object.hasOwn(editor.state, "initial_id") ? editor.state.initial_id : editor.state.source.id ?? null });
     return true;
   }
   const accepted = await operate("reset");
@@ -916,7 +944,38 @@ for (const name of ["style", "show_counts", "attribution", "align_annotations"])
 reveal.addEventListener("change", () => { if (editor) operate("restore"); });
 showAll.addEventListener("click", () => { if (editor) operate("unhide_all"); });
 
-function loadExample(name) {
+async function applyIdentifier(value, operation = "identifier") {
+  const input = document.getElementById("draft-id");
+  if (!editor || input.readOnly) return;
+  if (value && !validTreestampId(value)) {
+    input.setAttribute("aria-invalid", "true");
+    input.setCustomValidity("Use letters, digits, dots, underscores, or hyphens.");
+    input.reportValidity();
+    input.focus();
+    return;
+  }
+  input.removeAttribute("aria-invalid");
+  input.setCustomValidity("");
+  input.readOnly = true;
+  document.getElementById("draft-id-apply").disabled = true;
+  document.getElementById("draft-id-assign").disabled = true;
+  try {
+    const accepted = await operate(operation, "", value);
+    if (!accepted && editor) input.value = draftId(editor.state) ?? "";
+  } finally {
+    input.readOnly = false;
+    document.getElementById("draft-id-apply").disabled = false;
+    document.getElementById("draft-id-assign").disabled = false;
+  }
+}
+document.getElementById("draft-id-apply").addEventListener("click", () => applyIdentifier(document.getElementById("draft-id").value));
+document.getElementById("draft-id-assign").addEventListener("click", () => applyIdentifier("", "assign_identifier"));
+document.getElementById("draft-id").addEventListener("input", event => { event.target.removeAttribute("aria-invalid"); event.target.setCustomValidity(""); });
+document.getElementById("draft-id").addEventListener("keydown", event => {
+  if (event.key === "Enter" && !event.isComposing) { event.preventDefault(); applyIdentifier(event.target.value); }
+});
+
+function loadExample(name, { fresh = false, id, state } = {}) {
   restoreIncoming();
   placement.cancel();
   if (controller) controller.abort();
@@ -925,7 +984,21 @@ function loadExample(name) {
   editingSession += 1;
   queue = Promise.resolve(true);
   reveal.checked = false;
-  render(structuredClone(EXAMPLES[name]), true);
+  const example = structuredClone(EXAMPLES[name]);
+  if (fresh || id !== undefined || state) {
+    const identity = state ? draftId(state) : fresh ? generateTreestampId() : id;
+    if (state) example.state = structuredClone(state);
+    else {
+      example.state.draft_id = identity;
+      example.state.initial_id = identity;
+    }
+    if (identity !== null) {
+      example.state.source.id = identity;
+      example.permalink += `&id=${encodeURIComponent(identity)}`;
+      example.region = example.region.replace("<!-- treestamp:config\n", `<!-- treestamp:config\nid = "${identity}"\n`);
+    }
+  }
+  render(example, true);
   entryFlow.hide(true);
   setBusy(false, true);
 }
@@ -1017,7 +1090,17 @@ Object.entries(tabs).forEach(([name, tab]) => {
 
 // Permalinks: /owner/repo or /owner/repo@sha, settings in the query, curation in the fragment.
 function exampleAt(address) {
-  return Object.entries(EXAMPLES).find(([, data]) => addressFor(data.permalink, data.state, window.location.origin) === address);
+  const exact = Object.entries(EXAMPLES).find(([, data]) => addressFor(data.permalink, data.state, window.location.origin) === address);
+  if (exact) return exact;
+  const target = new URL(address, window.location.origin);
+  const saved = parseRoute(target.pathname, target.hash)?.saved;
+  if (!saved?.source || !sourceQueryMatches(target.searchParams, saved.source)) return null;
+  target.searchParams.delete("id");
+  const example = Object.entries(EXAMPLES).find(([, data]) => {
+    const original = new URL(data.permalink, window.location.origin);
+    return target.pathname + target.search === original.pathname + original.search && isPristineExampleState(saved, data.state);
+  });
+  return example ? [...example, saved] : null;
 }
 
 (function boot() {
@@ -1036,7 +1119,7 @@ function exampleAt(address) {
   const address = window.location.pathname + window.location.search + window.location.hash;
   const example = exampleAt(address);
   if (example) {
-    loadExample(example[0]);
+    loadExample(example[0], { state: example[2] });
     return;
   }
   if (!route) {
@@ -1068,12 +1151,12 @@ function exampleAt(address) {
   };
   if (saved) {
     const values = sha ? capturedValues(saved) : null;
-    if (!values) {
+    if (!values || !sourceQueryMatches(query, saved.source)) {
       showError("This link does not contain a valid captured editing session.", "Open the repository to create a new treestamp.", null);
       return;
     }
     editor = { owner, repo, ref: sha, root: saved.source.root, document: saved.source.document, state: saved, rows: [], loaded: false };
-    setValues(values);
+    setValues({ ...values, id: saved.source.id || "", region: saved.source.region || "" });
     operate("restore");
     return;
   }

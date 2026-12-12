@@ -1,6 +1,7 @@
 // Repository and source selection before adopting a new editing session.
-import { entryErrorText, hintFor } from "./logic.js";
+import { entryErrorText, generateTreestampId, hintFor, validTreestampId } from "./logic.js";
 import { SourceBrowser } from "./source-browser.js";
+import { RegionPicker } from "./region-picker.js";
 
 const element = (id) => document.getElementById(id);
 
@@ -29,6 +30,17 @@ export class EntryFlow {
     this.canReturn = false;
     this.busy = false;
     this.loading = false;
+    this.picker = new RegionPicker({
+      onOpen: async source => {
+        const accepted = await this.onOpen(source);
+        if (accepted) this.hide(true);
+        return accepted;
+      },
+      onBack: () => {
+        if (this.returnPanel === "browse") { this.showPanel("browse"); this.browser.focus(); }
+        else this.welcome(this.url, this.canReturn);
+      },
+    });
     this.browser = new SourceBrowser(element("source-browser"), {
       onSelect: () => { this.clearError(); this.renderSelection(); },
       onError: (message, code, status) => this.showError(message, hintFor(code, status)),
@@ -55,6 +67,7 @@ export class EntryFlow {
     element("entry-return-welcome").addEventListener("click", () => this.onCancel());
     element("source-create").addEventListener("click", () => this.submit("dir"));
     element("source-load").addEventListener("click", () => this.submit("file"));
+    element("source-id").addEventListener("input", () => this.clearError());
   }
 
   showPanel(panel) {
@@ -63,6 +76,7 @@ export class EntryFlow {
     element("workspace").hidden = true;
     element("entry-welcome").hidden = panel !== "welcome";
     element("reload-settings").hidden = panel !== "browse";
+    element("region-picker").hidden = panel !== "regions";
     document.body.classList.add("choosing-source");
     element("entry-return-welcome").hidden = !this.canReturn;
   }
@@ -71,6 +85,7 @@ export class EntryFlow {
     this.browser.cancel();
     this.canReturn = canReturn;
     this.url = repo;
+    this.pendingCreation = null;
     element("entry-url").value = repo;
     this.renderWelcome();
     this.clearError();
@@ -84,6 +99,10 @@ export class EntryFlow {
     this.clearError();
     renderRepository(element("load-target"), repo);
     this.browser.reset();
+    this.pendingCreation = null;
+    element("source-id").value = "";
+    element("source-no-id").checked = false;
+    element("source-id-options").open = false;
     this.browser.setMode("entry");
     this.browser.select(".");
     this.showPanel("browse");
@@ -95,7 +114,7 @@ export class EntryFlow {
   }
 
   clearError() {
-    for (const id of ["entry-error", "reload-error"]) element(id).hidden = true;
+    for (const id of ["entry-error", "reload-error", "region-picker-error"]) element(id).hidden = true;
     element("entry-url").removeAttribute("aria-invalid");
   }
 
@@ -105,13 +124,18 @@ export class EntryFlow {
     element("entry-error").textContent = entryErrorText(code, message);
     element("reload-error").textContent = [message, hint].filter(Boolean).join(" ");
     for (const id of ["entry-error", "reload-error"]) element(id).hidden = false;
+    if (this.panel === "regions") {
+      element("region-picker-error").textContent = [message, hint].filter(Boolean).join(" ");
+      element("region-picker-error").hidden = false;
+    }
     if (code === "invalid_link") element("entry-url").setAttribute("aria-invalid", "true");
   }
 
   setBusy(busy) {
     this.busy = busy;
     this.browser.setDisabled(busy);
-    for (const id of ["entry-url", "entry-change-repo", "entry-return-welcome", "explore-example"]) element(id).disabled = busy;
+    if (this.panel === "regions") this.picker.setBusy(busy);
+    for (const id of ["entry-url", "entry-change-repo", "entry-return-welcome", "explore-example", "source-id"]) element(id).disabled = busy;
     this.renderWelcome();
     this.renderSelection();
   }
@@ -135,34 +159,64 @@ export class EntryFlow {
     const unavailable = this.busy || this.loading;
     element("source-create").disabled = unavailable || selected?.kind !== "dir";
     element("source-load").disabled = unavailable || selected?.kind !== "file";
+    element("source-no-id").disabled = unavailable || selected?.kind !== "dir";
     element("source-progress").textContent = this.busy ? "Opening…" : "";
   }
 
   submit(kind) {
     const selected = this.browser.selectedEntry();
     if (this.busy || this.loading || selected?.kind !== kind) return;
-    return this.openSource(kind, selected.path);
+    return this.openSource(kind, selected.path, element("source-id").value);
   }
 
-  async openSource(kind, path) {
+  async openSource(kind, path, id = "") {
     this.clearError();
+    if (id && !validTreestampId(id)) {
+      this.showError("Invalid treestamp ID.", "Use letters, digits, dots, underscores, or hyphens.");
+      element("source-id").focus();
+      return false;
+    }
+    const choice = kind === "dir" ? this.creationChoice(path, id) : { id };
+    if (choice === null) return false;
     this.opening = kind === "dir" ? "Creating treestamp…" : "Loading treestamp…";
     this.setBusy(true);
     let accepted = false;
     try {
       accepted = kind === "dir"
-        ? await this.onCreate({ url: this.url, root: path })
-        : await this.onOpen({ url: this.url, document: path });
-      if (accepted) this.hide(true);
+        ? await this.onCreate({ url: this.url, root: path, ...choice })
+        : await this.onOpen({ url: this.url, document: path, ...(id ? { id } : {}) });
+      if (accepted) { this.pendingCreation = null; this.hide(true); }
     } catch (_) {
       this.showError("Could not open this selection.", "Try again. Your current treestamp is unchanged.");
     } finally {
-      this.setBusy(false);
-      if (!accepted) {
-        if (this.panel === "welcome") element("entry-url").focus({ preventScroll: true });
-        else this.restoreSelectionFocus();
-      }
+      this.finishOpening(accepted);
     }
+  }
+
+  finishOpening(accepted) {
+    this.setBusy(false);
+    if (!accepted) {
+      if (this.panel === "welcome") element("entry-url").focus({ preventScroll: true });
+      else if (this.panel === "browse") this.restoreSelectionFocus();
+    }
+  }
+
+  creationChoice(path, id) {
+    const anonymous = this.panel === "browse" && element("source-no-id").checked;
+    if (anonymous && id) { this.showError("Choose either an ID or anonymous creation."); return null; }
+    if (anonymous) return { no_id: true };
+    if (id) return { id };
+    const key = `${this.url}\n${path}`;
+    if (this.pendingCreation?.key !== key) this.pendingCreation = { key, id: generateTreestampId() };
+    return { id: this.pendingCreation.id };
+  }
+
+  selectRegions(source, candidates) {
+    this.returnPanel = this.panel === "browse" ? "browse" : "welcome";
+    this.url = `${source.owner}/${source.repo}`;
+    this.canReturn = !element("workspace").hidden || this.canReturn;
+    this.showPanel("regions");
+    this.picker.show(source, candidates);
   }
 
   restoreSelectionFocus() {

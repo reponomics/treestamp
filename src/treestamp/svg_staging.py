@@ -79,7 +79,7 @@ class SvgStaging:
         self.verify_saved()
         snapshot, session = self._candidate()
         prepared = prepare_svg_export(
-            _document(session),
+            _document(session, self.editor.state.treestamp_id),
             self.saved.path,
             repository=snapshot.repo,
             appearance=self.appearance,
