@@ -89,7 +89,7 @@ def test_default_creation_generates_once_but_explicit_name_and_anonymity_win(
     repo: Repo, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     calls = []
-    generated = "ts-abcd"
+    generated = "tree-abcd"
     monkeypatch.setattr(
         "treestamp.cli_inputs.generate_treestamp_id",
         lambda: calls.append(True) or generated,

@@ -23,7 +23,7 @@ New trees and updates use a snapshot of the Git index. Stage additions, deletion
 
 ## Multiple treestamps
 
-Fresh treestamps receive an ID such as `ts-k7qm`: `ts-` plus four random lowercase Base32 characters. Use `treestamp new --id overview` to choose a name, or `treestamp new --no-id` for an anonymous tree. Independent creation generates a new ID; loading, editing, changing the root, saving, copying, and exporting preserve it. Explicit anonymous creation or naming also supports reproducible command-line output.
+Fresh treestamps receive an ID such as `tree-k7qm`: `tree-` plus four random lowercase Base32 characters. Use `treestamp new --id overview` to choose a name, or `treestamp new --no-id` for an anonymous tree. Independent creation generates a new ID; loading, editing, changing the root, saving, copying, and exporting preserve it. Explicit anonymous creation or naming also supports reproducible command-line output.
 
 IDs are optional, case-sensitive, nonempty strings of ASCII letters, digits, dots, underscores, or hyphens, in any order. There is no required prefix or leading character. Use `--id=-` for a name that looks like an option. Both editors let you assign, change, or clear an ID. In the terminal, press `I` or search for **Set treestamp ID**; **Assign ID** fills a candidate and **Apply** accepts it. In the web metadata controls, **Assign ID** generates and applies a name immediately; **Apply ID** accepts a typed value. Clearing omits the TOML `id` field. Existing anonymous treestamps remain anonymous until explicitly named.
 

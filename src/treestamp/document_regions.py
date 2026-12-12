@@ -39,7 +39,7 @@ def generate_treestamp_id(existing: Collection[str] = ()) -> str:
     """Generate an explicit creation default from 20 cryptographically random bits."""
     for _ in range(_ID_ATTEMPTS):
         bits = secrets.randbits(20)
-        identifier = "ts-" + "".join(
+        identifier = "tree-" + "".join(
             _BASE32[(bits >> shift) & 31] for shift in (15, 10, 5, 0)
         )
         if identifier not in existing:

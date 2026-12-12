@@ -99,7 +99,7 @@ def test_assign_identifier_requires_apply_and_can_be_cancelled(
             await press(pilot, "I")
             await pilot.click("#identifier-assign")
             value = app.screen.query_one(Input).value
-            assert re.fullmatch(r"ts-[a-z2-7]{4}", value)
+            assert re.fullmatch(r"tree-[a-z2-7]{4}", value)
             assert editor.document().id is None
             await press(pilot, "escape")
             assert editor.document().id is None

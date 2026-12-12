@@ -201,8 +201,8 @@ def test_generated_defaults_deliberate_anonymity_and_old_states(repo: Repo) -> N
     identity = parse_document(created.region.encode()).id
     assert (
         identity is not None
-        and identity.startswith("ts-")
-        and len(identity) == len("ts-") + 4
+        and identity.startswith("tree-")
+        and len(identity) == len("tree-") + 4
     )
     assert parse_document(op(service, created, "reset").region.encode()).id == identity
     anonymous = asyncio.run(
@@ -229,7 +229,7 @@ def test_explicit_assignment_retries_known_collisions_before_changing_draft(
 ) -> None:
     from treestamp import document_regions
 
-    service, _ = service_for(mixed_source(repo, [None, "ts-aaaa"]))
+    service, _ = service_for(mixed_source(repo, [None, "tree-aaaa"]))
     opened = preview(service, region="1")
     values = iter([0, 1])
     calls = []
@@ -240,7 +240,7 @@ def test_explicit_assignment_retries_known_collisions_before_changing_draft(
 
     monkeypatch.setattr(document_regions.secrets, "randbits", random_bits)
     assigned = op(service, opened, "assign_identifier")
-    assert parse_document(assigned.region.encode()).id == "ts-aaab"
+    assert parse_document(assigned.region.encode()).id == "tree-aaab"
     assert len(calls) == 2
     assert assigned.state["source"] == opened.state["source"]
     assert assigned.state["baseline"] == opened.state["baseline"]

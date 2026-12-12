@@ -251,9 +251,9 @@ test("treestamp IDs remain separate from presentation and bind requests to captu
 
 test("short generated IDs use controlled random bytes and document metadata stays separate", () => {
   const generated = generateTreestampId({ getRandomValues(bytes) { bytes.set([0, 31, 32, 255]); return bytes; } });
-  assert.equal(generated, "ts-a7a7");
+  assert.equal(generated, "tree-a7a7");
   assert.ok(validTreestampId(generated));
-  assert.match(generateTreestampId(), /^ts-[a-z2-7]{4}$/);
+  assert.match(generateTreestampId(), /^tree-[a-z2-7]{4}$/);
   const state = { source: { id: "opening" } };
   assert.equal(draftId(state), "opening");
   assert.equal(draftId({ ...state, draft_id: null }), null);
@@ -265,7 +265,7 @@ test("pristine example recognition normalizes only ID metadata without changing 
   const { EXAMPLES } = await import("../../src/treestamp_web/static/example.js");
   const bundled = Object.values(EXAMPLES)[0].state;
   const saved = structuredClone(bundled);
-  saved.source.id = "ts-abcd";
+  saved.source.id = "tree-abcd";
   saved.draft_id = saved.initial_id = saved.source.id;
   const before = structuredClone(saved);
   assert.equal(isPristineExampleState(saved, bundled), true);

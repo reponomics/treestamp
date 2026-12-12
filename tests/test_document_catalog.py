@@ -137,7 +137,7 @@ def test_generated_ids_use_four_lowercase_base32_digits_and_retry_collisions(
 
     random = Mock(side_effect=[0, 1])
     monkeypatch.setattr(document_regions.secrets, "randbits", random)
-    assert generate_treestamp_id({"ts-aaaa"}) == "ts-aaab"
+    assert generate_treestamp_id({"tree-aaaa"}) == "tree-aaab"
     assert random.call_args_list[0].args == (20,)
     assert random.call_count == 2
 
@@ -147,7 +147,7 @@ def test_generated_id_collision_retries_are_bounded(monkeypatch) -> None:
 
     monkeypatch.setattr(document_regions.secrets, "randbits", lambda bits: 0)
     with pytest.raises(MarkerError):
-        generate_treestamp_id({"ts-aaaa"})
+        generate_treestamp_id({"tree-aaaa"})
 
 
 def test_editor_rename_and_clear_keep_target_ordinal_and_whole_file_guard(repo) -> None:
@@ -240,7 +240,7 @@ def test_identifier_candidate_retries_known_ids_without_mutating_captured_draft(
     unreadable = (
         render_region(stamp("unknown")).encode().replace(b'id = "unknown"', b"id = [")
     )
-    content = packed(document, stamp("ts-aaaa"), stamp(None)) + unreadable
+    content = packed(document, stamp("tree-aaaa"), stamp(None)) + unreadable
     path = repo.write_bytes("README.md", content)
     editor = EditorController(
         capture_snapshot(repo.path / "sub"),
@@ -253,9 +253,9 @@ def test_identifier_candidate_retries_known_ids_without_mutating_captured_draft(
     random = Mock(side_effect=[0, 1])
     monkeypatch.setattr(document_regions.secrets, "randbits", random)
 
-    assert editor.identifier_candidate() == "ts-aaab"
+    assert editor.identifier_candidate() == "tree-aaab"
     assert random.call_count == 2
     assert editor.document() == document and not editor.dirty
     assert path.read_bytes() == content
     with pytest.raises(MarkerError, match="cannot prove"):
-        editor.set_identifier("ts-aaab")
+        editor.set_identifier("tree-aaab")

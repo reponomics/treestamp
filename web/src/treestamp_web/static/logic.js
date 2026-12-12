@@ -5,7 +5,7 @@ export const ACCEPTED = "Accepted forms: owner/repo, github.com/owner/repo, or a
 export const validTreestampId = value => typeof value === "string" && value.length > 0 && !/[^A-Za-z0-9_.-]/.test(value);
 export function generateTreestampId(random = globalThis.crypto) {
   const bytes = random.getRandomValues(new Uint8Array(4));
-  return "ts-" + [...bytes].map(byte => "abcdefghijklmnopqrstuvwxyz234567"[byte & 31]).join("");
+  return "tree-" + [...bytes].map(byte => "abcdefghijklmnopqrstuvwxyz234567"[byte & 31]).join("");
 }
 
 export function draftId(state) {

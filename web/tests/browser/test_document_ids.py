@@ -271,7 +271,9 @@ def test_creation_retry_reuses_generated_id_and_anonymous_assignment_is_explicit
     page.locator("#entry-create").click()
     expect(page.locator("#workspace")).to_be_visible()
     assert calls[0]["id"] == calls[1]["id"]
-    assert len(calls[0]["id"]) == 7 and calls[0]["id"].startswith("ts-")
+    assert len(calls[0]["id"]) == len("tree-") + 4 and calls[0]["id"].startswith(
+        "tree-"
+    )
     page.unroute("**/api/preview", fail_once)
     page.locator(".wordmark").click()
     page.locator("#entry-url").fill("fixture/repo")
@@ -283,7 +285,7 @@ def test_creation_retry_reuses_generated_id_and_anonymous_assignment_is_explicit
     assert captured(page).get("draft_id", captured(page)["source"].get("id")) is None
     open_metadata(page)
     page.locator("#draft-id-assign").click()
-    expect(page.locator("#draft-id")).to_have_value(re.compile(r"ts-[a-z2-7]{4}"))
+    expect(page.locator("#draft-id")).to_have_value(re.compile(r"tree-[a-z2-7]{4}"))
 
 
 @pytest.mark.parametrize("width", [390, 1280])
