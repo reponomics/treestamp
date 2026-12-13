@@ -302,7 +302,7 @@ def show_long_id(page: Page) -> None:
     with page.expect_response(lambda response: response.url.endswith("/api/op")):
         page.locator("#draft-id-apply").click()
     page.locator("#id-dialog").wait_for(state="hidden")
-    page.locator("#tree-id").scroll_into_view_if_needed()
+    page.locator("#change-id").scroll_into_view_if_needed()
 
 
 def capture_profile(

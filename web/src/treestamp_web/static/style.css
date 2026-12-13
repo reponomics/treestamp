@@ -526,12 +526,11 @@ kbd { font: inherit; font-family: var(--mono); background: var(--well); border: 
 .tree-tools { display: flex; flex-wrap: wrap; gap: var(--s2); }
 .tree-tools button { padding-inline: var(--s2); }
 #tui-mode[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--ink); }
-.document-metadata { display: grid; gap: var(--s4); min-width: 0; color: var(--ink-secondary); overflow-wrap: anywhere; }
-.document-source { display: grid; gap: var(--s1); margin: 0; }
-.document-source dd { margin: 0; }
-.identifier-settings .check { color: var(--ink); }
-.identifier-head { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); }
-#tree-id { margin-left: calc(1.1rem + var(--s2)); }
+.document-metadata { display: grid; gap: var(--s4); margin: 0; min-width: 0; color: var(--ink-secondary); overflow-wrap: anywhere; }
+.metadata-entry { display: grid; gap: var(--s1); min-width: 0; }
+.metadata-entry dd { margin: 0; }
+.identifier-actions { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); margin-top: var(--s2); }
+.identifier-actions .check { color: var(--ink); }
 .metadata-value { font-family: var(--mono); color: var(--ink); }
 #draft-id { display: block; width: 100%; }
 .id-explanation { margin-top: var(--s4); }

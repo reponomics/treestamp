@@ -181,19 +181,22 @@
             </div>
           </fieldset>
           <div class="settings-reset"><button id="reset-tree" type="button" disabled>Discard changes</button></div>
-          <div class="document-metadata">
-            <dl class="document-source">
+          <dl class="document-metadata">
+            <div class="metadata-entry">
               <dt>Document</dt>
               <dd id="tree-document"></dd>
-            </dl>
-            <div class="identifier-settings">
-              <div class="identifier-head">
-                <label class="check"><input id="include-id" type="checkbox"><span>Include ID</span></label>
-                <button id="change-id" type="button" disabled>Change ID</button>
-              </div>
-              <p id="tree-id"></p>
             </div>
-          </div>
+            <div class="metadata-entry">
+              <dt>ID</dt>
+              <dd>
+                <p id="tree-id"></p>
+                <div class="identifier-actions">
+                  <label class="check"><input id="include-id" type="checkbox"><span>Include ID</span></label>
+                  <button id="change-id" type="button" disabled>Change ID</button>
+                </div>
+              </dd>
+            </div>
+          </dl>
         </div>
       </section>
     </aside>
