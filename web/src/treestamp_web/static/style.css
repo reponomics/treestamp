@@ -528,10 +528,12 @@ kbd { font: inherit; font-family: var(--mono); background: var(--well); border: 
 #tui-mode[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--ink); }
 .document-metadata { display: grid; gap: var(--s4); margin: 0; min-width: 0; color: var(--ink-secondary); overflow-wrap: anywhere; }
 .metadata-entry { display: grid; gap: var(--s1); min-width: 0; }
+.metadata-entry dt { font-weight: var(--weight-strong); }
 .metadata-entry dd { margin: 0; }
 .identifier-actions { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); margin-top: var(--s2); }
 .identifier-actions .check { color: var(--ink); }
 .metadata-value { font-family: var(--mono); color: var(--ink); }
+.metadata-entry:has(#include-id:not(:checked)) #tree-id { color: var(--ink-secondary); }
 #draft-id { display: block; width: 100%; }
 .id-explanation { margin-top: var(--s4); }
 .id-explanation p { margin-top: var(--s2); }
