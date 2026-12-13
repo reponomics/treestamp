@@ -176,18 +176,23 @@
               <label class="check"><input id="align_annotations" name="align_annotations" type="checkbox"><span>Align annotations</span></label>
             </div>
             <div class="field field-wide">
-              <label class="check"><input id="include-id" type="checkbox"><span>Include ID</span></label>
-            </div>
-            <div class="field field-wide">
               <label class="check" id="reveal-toggle"><input id="reveal" type="checkbox"> <span id="reveal-label">Reveal hidden entries</span></label>
               <button id="show-all" type="button" disabled>Unhide all</button>
             </div>
           </fieldset>
           <div class="settings-reset"><button id="reset-tree" type="button" disabled>Discard changes</button></div>
           <div class="document-metadata">
-            <p>Document: <span id="tree-document"></span></p>
-            <p>ID: <span id="tree-id"></span></p>
-            <button id="change-id" type="button" disabled>Change ID</button>
+            <dl class="document-source">
+              <dt>Document</dt>
+              <dd id="tree-document"></dd>
+            </dl>
+            <div class="identifier-settings">
+              <div class="identifier-head">
+                <label class="check"><input id="include-id" type="checkbox"><span>Include ID</span></label>
+                <button id="change-id" type="button" disabled>Change ID</button>
+              </div>
+              <p id="tree-id"></p>
+            </div>
           </div>
         </div>
       </section>

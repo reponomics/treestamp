@@ -432,8 +432,11 @@ function presentPreview(data, prepared) {
   document.getElementById("include-id").checked = includesId(data.state);
   document.getElementById("include-id").disabled = identifierBusy;
   document.getElementById("change-id").disabled = !includesId(data.state) || identifierBusy;
-  document.getElementById("tree-document").textContent = displayPath(data.document) || "New treestamp";
-  document.getElementById("tree-id").textContent = identity ?? "None";
+  const documentPath = displayPath(data.document);
+  document.getElementById("tree-document").textContent = documentPath || "No document loaded";
+  document.getElementById("tree-document").classList.toggle("metadata-value", Boolean(documentPath));
+  document.getElementById("tree-id").textContent = identity ?? "No ID assigned";
+  document.getElementById("tree-id").classList.toggle("metadata-value", identity !== null);
   status.textContent = "";
 
   document.querySelectorAll("[data-repo-branch]").forEach((node) => { node.textContent = data.repository.default_branch || "Unavailable"; });

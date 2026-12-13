@@ -227,6 +227,14 @@ def show_placement_tree(page: Page) -> None:
     visible(page, "#workspace")
 
 
+def show_loaded_metadata(page: Page) -> None:
+    page.locator("#placement-finish").click()
+    page.locator("#placement-dialog").wait_for(state="hidden")
+    visible(page, "#rows .row")
+    show_settings(page)
+    page.locator("#tree-id").scroll_into_view_if_needed()
+
+
 def show_expired_draft(page: Page, url: str) -> None:
     """Restore the saved example against an unavailable snapshot."""
     pattern = "**/api/op"
@@ -267,7 +275,7 @@ def show_named_tree(page: Page) -> None:
 def show_id_metadata(page: Page) -> None:
     page.locator("#tab-editor").click()
     show_settings(page)
-    page.locator("#change-id").scroll_into_view_if_needed()
+    page.locator("#tree-id").scroll_into_view_if_needed()
     visible(page, "#tree-id")
 
 
@@ -280,8 +288,21 @@ def show_id_disabled(page: Page) -> None:
     page.locator("#draft-id-cancel").click()
     with page.expect_response(lambda response: response.url.endswith("/api/op")):
         page.locator("#include-id").uncheck()
-    page.locator("#change-id").scroll_into_view_if_needed()
+    page.locator("#tree-id").scroll_into_view_if_needed()
     visible(page, "#tree-id")
+
+
+def show_long_id(page: Page) -> None:
+    with page.expect_response(lambda response: response.url.endswith("/api/op")):
+        page.locator("#include-id").check()
+    page.locator("#change-id").click()
+    page.locator("#draft-id").fill(
+        "documentation-architecture-and-maintenance-overview"
+    )
+    with page.expect_response(lambda response: response.url.endswith("/api/op")):
+        page.locator("#draft-id-apply").click()
+    page.locator("#id-dialog").wait_for(state="hidden")
+    page.locator("#tree-id").scroll_into_view_if_needed()
 
 
 def capture_profile(
@@ -321,6 +342,7 @@ def capture_profile(
         ("picker-file", lambda: select_document(page)),
         ("failed-load", lambda: show_load_error(page)),
         ("placement-tree", lambda: show_placement_tree(page)),
+        ("loaded-metadata", lambda: show_loaded_metadata(page)),
         ("expired-draft", lambda: show_expired_draft(page, args.url)),
         ("picker-named", lambda: show_named_folder(page, args.repo)),
         ("named-tree", lambda: show_named_tree(page)),
@@ -328,6 +350,7 @@ def capture_profile(
         ("id-metadata", lambda: show_id_metadata(page)),
         ("id-dialog", lambda: show_id_dialog(page)),
         ("id-disabled", lambda: show_id_disabled(page)),
+        ("id-long", lambda: show_long_id(page)),
     ]
     if name == "phone":
         actions.insert(1, ("welcome-narrow", lambda: show_welcome(page, args.url)))
