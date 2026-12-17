@@ -11,7 +11,7 @@ from treestamp.errors import MarkerError
 from treestamp.model import Entry, Settings, build_tree
 from treestamp.svg import parse_svg
 
-from .conftest import run_cli
+from .conftest import Repo, run_cli
 
 
 def source_file(repo):
@@ -144,3 +144,16 @@ def test_fresh_identity_assignment_and_failed_edit_roll_back_without_changing_se
         editor.set_identifier("renamed")
     assert editor.dirty and editor.document().id == "renamed"
     assert editor.prepare_new(".", treestamp_id="next").treestamp_id == "next"
+
+
+def test_editor_factory_rejects_conflicting_identity_before_capturing_repository(
+    repo: Repo, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from unittest.mock import Mock
+    from uuid import uuid4
+
+    capture = Mock()
+    monkeypatch.setattr("treestamp.cli_inputs.capture_snapshot", capture)
+    with pytest.raises(MarkerError, match="mutually exclusive"):
+        new_editor(str(repo.path), treestamp_id=uuid4().hex, no_id=True)
+    capture.assert_not_called()

@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 from copy import deepcopy
 from dataclasses import replace
+from uuid import uuid4
 
 import pytest
 
@@ -277,3 +279,104 @@ def test_explicit_selection_reports_identity_warnings_without_fallback(
     opened = preview(service, id="target")
     assert opened.opening_notice == " ".join(opened.warnings)
     assert op(service, opened, "restore").opening_notice is None
+
+
+def test_valid_but_replaced_baseline_cannot_rebind_captured_region(repo: Repo) -> None:
+    service, client = service_for(mixed_source(repo, [uuid4().hex, uuid4().hex]))
+    opened = preview(service)
+    body = request_body(opened)
+    document = parse_document(base64.b64decode(body["state"]["baseline"]))
+    changed = replace(document, tree=replace(document.tree, annotation=uuid4().hex))
+    body["state"]["baseline"] = base64.b64encode(
+        render_region(changed).encode()
+    ).decode()
+    calls = client.calls
+    with pytest.raises(PreviewError) as failure:
+        asyncio.run(service.apply(parse_op_request(body)))
+    assert failure.value.code == "invalid_state"
+    assert failure.value.status == 400
+    assert client.calls == calls
+    assert op(service, opened, "restore").region == opened.region
+
+
+def test_assignment_with_unreadable_sibling_preserves_anonymous_draft(
+    repo: Repo, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from treestamp import document_regions
+
+    service, client = service_for(mixed_source(repo, [None, uuid4().hex], unknown=2))
+    opened = preview(service)
+    generated = []
+
+    def random_bits(count: int) -> int:
+        generated.append(count)
+        return 0
+
+    monkeypatch.setattr(document_regions.secrets, "randbits", random_bits)
+    calls = client.calls
+    with pytest.raises(PreviewError) as failure:
+        op(service, opened, "toggle_identifier")
+    assert failure.value.code == "invalid_op"
+    assert generated  # A candidate alone cannot establish destination uniqueness.
+    assert client.calls == calls
+    restored = op(service, opened, "restore")
+    assert restored.state == opened.state
+    assert parse_document(restored.region.encode()).id is None
+
+
+@pytest.mark.parametrize("anonymous", [False, True])
+def test_single_region_can_be_named_without_a_captured_locator(
+    repo: Repo, anonymous: bool
+) -> None:
+    identity = None if anonymous else uuid4().hex
+    service, client = service_for(mixed_source(repo, [identity]))
+    opened = preview(service)
+    assert "region" not in opened.state["source"]
+    replacement = uuid4().hex
+    calls = client.calls
+    renamed = op(service, opened, "identifier", text=replacement)
+    assert parse_document(renamed.region.encode()).id == replacement
+    assert renamed.state["source"] == opened.state["source"]
+    assert renamed.state["baseline"] == opened.state["baseline"]
+    assert op(service, renamed, "restore").region == renamed.region
+    assert op(service, renamed, "reset").region == opened.region
+    assert client.calls == calls
+
+
+def test_fresh_anonymous_creation_assigns_identity_without_source_document(
+    repo: Repo,
+) -> None:
+    service, client = service_for(mixed_source(repo, [uuid4().hex]))
+    opened = asyncio.run(
+        service.preview(
+            parse_preview_body({"url": "o/r", "document": "", "no_id": True})
+        )
+    )
+    assert opened.state["baseline"] is None
+    calls = client.calls
+    assigned = op(service, opened, "toggle_identifier")
+    assert parse_document(assigned.region.encode()).id is not None
+    assert assigned.state["source"] == opened.state["source"]
+    assert op(service, assigned, "restore").region == assigned.region
+    assert parse_document(op(service, assigned, "reset").region.encode()).id is None
+    assert client.calls == calls
+
+
+@pytest.mark.parametrize("multiple", [False, True])
+def test_provenance_requires_locators_only_for_multi_region_documents(
+    repo: Repo, multiple: bool
+) -> None:
+    from treestamp.artifacts import parse_artifact
+    from treestamp_web.source_selection import record_region_provenance
+
+    identities = [uuid4().hex for _ in range(2 if multiple else 1)]
+    service, _ = service_for(mixed_source(repo, identities))
+    opened = preview(service)
+    retained = service._snapshots.get(opened.repository.at(opened.commit))
+    assert retained is not None
+    other_document = uuid4().hex
+    snapshot = replace(retained, region_documents={other_document})
+    artifact = parse_artifact((repo.path / opened.document).read_bytes())
+    record_region_provenance(snapshot, opened.document, artifact)
+    expected = {other_document, opened.document} if multiple else {other_document}
+    assert snapshot.region_documents == expected

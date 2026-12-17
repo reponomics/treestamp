@@ -6,6 +6,7 @@ import base64
 from copy import deepcopy
 from dataclasses import replace
 from urllib.parse import parse_qs, urlsplit
+from uuid import uuid4
 
 import pytest
 
@@ -208,6 +209,13 @@ def test_named_svg_source_retains_id_through_metadata_and_restoration(
     assert opened.state["source"]["id"] == "src"
     assert Envelope.from_dict(opened.state).source["id"] == "src"
     assert op(service, opened, "reset").state["source"]["id"] == "src"
+    replacement = uuid4().hex
+    renamed = op(service, opened, "identifier", text=replacement)
+    assert parse_document(renamed.region.encode()).id == replacement
+    assert renamed.state["source"] == opened.state["source"]
+    assert renamed.state["baseline"] == opened.state["baseline"]
+    assert op(service, renamed, "restore").region == renamed.region
+    assert op(service, renamed, "reset").region == opened.region
     with pytest.raises(PreviewError):
         preview(service, document="tree.svg", id="docs")
 
