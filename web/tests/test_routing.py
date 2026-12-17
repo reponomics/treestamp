@@ -35,6 +35,11 @@ def operation(preview):
         "root": preview["root"],
         "document": preview["document"],
         "state": preview["state"],
+        **{
+            key: preview["state"]["source"][key]
+            for key in ("id", "region")
+            if key in preview["state"]["source"]
+        },
         "op": {"type": "annotate", "path": "", "text": "kept note"},
     }
 

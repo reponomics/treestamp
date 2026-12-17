@@ -23,6 +23,11 @@ def post_op(
             "ref": body["ref"]["commit"],
             "root": body["root"],
             "document": body["document"],
+            **{
+                key: body["state"]["source"][key]
+                for key in ("id", "region")
+                if key in body["state"]["source"]
+            },
             "state": body["state"],
             "op": {"type": kind, "path": path, "text": text},
         },
@@ -38,8 +43,10 @@ def post_op(
 def test_equivalent_session_operations(
     client: TestClient, repo: Repo, style: str, counts: bool, root: str, aligned: bool
 ) -> None:
+    identity = "equivalence"
     response = client.get(
-        "/api/preview", params={"url": "o/r", "root": root, "document": ""}
+        "/api/preview",
+        params={"url": "o/r", "root": root, "document": "", "id": identity},
     )
     assert response.status_code == 200, response.text
     body = response.json()
@@ -52,7 +59,9 @@ def test_equivalent_session_operations(
         style=style, show_counts=counts, align_annotations=aligned
     )
     body = post_op(client, body, "restore")
-    assert body["region"] == render_region(Document(local.printed_tree(), settings))
+    assert body["region"] == render_region(
+        Document(local.printed_tree(), settings, id=identity)
+    )
     directory = "sub" if root == "." else "deep"
     local.expand(directory)
     body = post_op(client, body, "expand", directory)
@@ -63,7 +72,7 @@ def test_equivalent_session_operations(
     body = post_op(client, body, "hide", file)
     hidden = frozenset(repo_path(path, root) for path in local.saved_hidden())
     assert body["region"] == render_region(
-        Document(local.printed_tree(), settings, hidden)
+        Document(local.printed_tree(), settings, hidden, id=identity)
     )
     assert body["state"]["curation"] == local.state().to_dict()
 

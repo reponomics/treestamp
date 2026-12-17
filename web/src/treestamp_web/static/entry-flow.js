@@ -1,5 +1,5 @@
 // Repository and source selection before adopting a new editing session.
-import { entryErrorText, hintFor } from "./logic.js";
+import { entryErrorText, generateTreestampId, hintFor, validTreestampId } from "./logic.js";
 import { SourceBrowser } from "./source-browser.js";
 
 const element = (id) => document.getElementById(id);
@@ -55,6 +55,7 @@ export class EntryFlow {
     element("entry-return-welcome").addEventListener("click", () => this.onCancel());
     element("source-create").addEventListener("click", () => this.submit("dir"));
     element("source-load").addEventListener("click", () => this.submit("file"));
+    element("source-id").addEventListener("input", () => this.clearError());
   }
 
   showPanel(panel) {
@@ -71,6 +72,7 @@ export class EntryFlow {
     this.browser.cancel();
     this.canReturn = canReturn;
     this.url = repo;
+    this.pendingCreation = null;
     element("entry-url").value = repo;
     this.renderWelcome();
     this.clearError();
@@ -84,6 +86,10 @@ export class EntryFlow {
     this.clearError();
     renderRepository(element("load-target"), repo);
     this.browser.reset();
+    this.pendingCreation = null;
+    element("source-id").value = "";
+    element("source-no-id").checked = false;
+    element("source-id-options").open = false;
     this.browser.setMode("entry");
     this.browser.select(".");
     this.showPanel("browse");
@@ -99,7 +105,7 @@ export class EntryFlow {
     element("entry-url").removeAttribute("aria-invalid");
   }
 
-  // The landing line replaces the field's label, so it is kept short; the picker has room for the hint.
+  // The landing line replaces the field's label; the source browser has room for the hint.
   // Only an unusable address marks the field invalid; other failures leave it as typed.
   showError(message, hint = "", code = "") {
     element("entry-error").textContent = entryErrorText(code, message);
@@ -111,7 +117,7 @@ export class EntryFlow {
   setBusy(busy) {
     this.busy = busy;
     this.browser.setDisabled(busy);
-    for (const id of ["entry-url", "entry-change-repo", "entry-return-welcome", "explore-example"]) element(id).disabled = busy;
+    for (const id of ["entry-url", "entry-change-repo", "entry-return-welcome", "explore-example", "source-id"]) element(id).disabled = busy;
     this.renderWelcome();
     this.renderSelection();
   }
@@ -135,34 +141,56 @@ export class EntryFlow {
     const unavailable = this.busy || this.loading;
     element("source-create").disabled = unavailable || selected?.kind !== "dir";
     element("source-load").disabled = unavailable || selected?.kind !== "file";
+    element("source-no-id").disabled = unavailable || selected?.kind !== "dir";
     element("source-progress").textContent = this.busy ? "Opening…" : "";
   }
 
   submit(kind) {
     const selected = this.browser.selectedEntry();
     if (this.busy || this.loading || selected?.kind !== kind) return;
-    return this.openSource(kind, selected.path);
+    return this.openSource(kind, selected.path, element("source-id").value);
   }
 
-  async openSource(kind, path) {
+  async openSource(kind, path, id = "") {
     this.clearError();
+    if (id && !validTreestampId(id)) {
+      this.showError("Invalid treestamp ID.", "Use letters, digits, dots, underscores, or hyphens.");
+      element("source-id").focus();
+      return false;
+    }
+    const choice = kind === "dir" ? this.creationChoice(path, id) : { id };
+    if (choice === null) return false;
     this.opening = kind === "dir" ? "Creating treestamp…" : "Loading treestamp…";
     this.setBusy(true);
     let accepted = false;
     try {
       accepted = kind === "dir"
-        ? await this.onCreate({ url: this.url, root: path })
-        : await this.onOpen({ url: this.url, document: path });
-      if (accepted) this.hide(true);
+        ? await this.onCreate({ url: this.url, root: path, ...choice })
+        : await this.onOpen({ url: this.url, document: path, ...(id ? { id } : {}) });
+      if (accepted) { this.pendingCreation = null; this.hide(true); }
     } catch (_) {
       this.showError("Could not open this selection.", "Try again. Your current treestamp is unchanged.");
     } finally {
-      this.setBusy(false);
-      if (!accepted) {
-        if (this.panel === "welcome") element("entry-url").focus({ preventScroll: true });
-        else this.restoreSelectionFocus();
-      }
+      this.finishOpening(accepted);
     }
+  }
+
+  finishOpening(accepted) {
+    this.setBusy(false);
+    if (!accepted) {
+      if (this.panel === "welcome") element("entry-url").focus({ preventScroll: true });
+      else if (this.panel === "browse") this.restoreSelectionFocus();
+    }
+  }
+
+  creationChoice(path, id) {
+    const anonymous = this.panel === "browse" && element("source-no-id").checked;
+    if (anonymous && id) { this.showError("Choose either an ID or anonymous creation."); return null; }
+    if (anonymous) return { no_id: true };
+    if (id) return { id };
+    const key = `${this.url}\n${path}`;
+    if (this.pendingCreation?.key !== key) this.pendingCreation = { key, id: generateTreestampId() };
+    return { id: this.pendingCreation.id };
   }
 
   restoreSelectionFocus() {

@@ -12,7 +12,9 @@ from treestamp.document import (
     Document,
     DocumentSnapshot,
     extract_region,
+    generate_treestamp_id,
     render_region,
+    validate_treestamp_id,
 )
 from treestamp.errors import MarkerError
 from treestamp.gitio import capture_snapshot, checked_path, document_path, repo_root
@@ -64,7 +66,9 @@ class LoadedSource:
         assert self.artifact is not None
         if self.artifact.format == "svg":
             return render_region(self.document)
-        return extract_region(self.saved.content).decode("utf-8-sig", "surrogateescape")
+        return extract_region(
+            self.saved.content, region_index=self.artifact.region_index
+        ).decode("utf-8-sig", "surrogateescape")
 
     def editor(self) -> EditorController:
         from treestamp.editor import EditorController
@@ -84,22 +88,42 @@ class LoadedSource:
             source_format=self.artifact.format,
             svg_appearance=self.artifact.appearance,
             artifact_warnings=self.artifact.warnings,
+            treestamp_id=self.document.id,
+            region_index=self.artifact.region_index,
+            opening_notice=self.artifact.opening_notice,
         )
 
 
-def read_source(value: str | None, *, allow_absent: bool = False) -> LoadedSource:
+def read_source(
+    value: str | None,
+    *,
+    allow_absent: bool = False,
+    treestamp_id: str | None = None,
+) -> LoadedSource:
+    validate_treestamp_id(treestamp_id)
     repository, path = document_input(value)
-    artifact, saved = load_artifact(path, allow_absent=allow_absent)
+    artifact, saved = load_artifact(
+        path,
+        allow_absent=allow_absent,
+        treestamp_id=treestamp_id,
+    )
     return LoadedSource(repository, path, artifact, saved)
 
 
-def new_editor(value: str | None) -> EditorController:
+def new_editor(
+    value: str | None, *, treestamp_id: str | None = None, no_id: bool = False
+) -> EditorController:
     from treestamp.editor import EditorController
 
+    if no_id and treestamp_id is not None:
+        raise MarkerError("--id and --no-id are mutually exclusive")
     selected = native_path("." if value is None else value)
     if not selected.is_dir():
         raise MarkerError("new requires an existing directory")
     repository = repo_root(selected)
     settings = Settings(root=selected.relative_to(repository).as_posix())
     snapshot = capture_snapshot(selected, repository=repository)
-    return EditorController(snapshot, settings)
+    identifier = (
+        treestamp_id if treestamp_id is not None or no_id else generate_treestamp_id()
+    )
+    return EditorController(snapshot, settings, treestamp_id=identifier)

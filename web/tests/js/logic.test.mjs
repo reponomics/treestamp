@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import {
   MAX_STATE_DEPTH, addressFor, isDisplayableSession, capturedValues, decodeState, encodeState, entryErrorText, hintFor, pathKey, displayPath,
   opBody, parseRoute, previewParams, preparePreview, regionSegments,
-  rowName, rowSuffix, settingsFromValues, sourceSelection, treeNavigation, valuesFromQuery, valuesFromSettings,
+  rowName, rowSuffix, settingsFromValues, sourceSelection, sourceQueryMatches, treeNavigation, valuesFromQuery, valuesFromSettings, validTreestampId, generateTreestampId, draftId, includesId, isPristineExampleState,
 } from "../../src/treestamp_web/static/logic.js";
 
 const values = { style: "unicode", show_counts: true, root: " src ", document: "" };
@@ -221,6 +221,121 @@ test("ASCII plus style survives form changes, captured state, and preview valida
   assert.equal(valuesFromSettings(restored.curation.settings).style, "ascii-plus");
   assert.ok(isDisplayableSession(restored));
   assert.ok(preparePreview(data, "https://example.org").address.includes("#s="));
+});
+
+test("treestamp IDs remain separate from presentation and bind requests to captured source", async () => {
+  const id = `Tree_${Math.random().toString(36).slice(2)}`;
+  assert.ok(validTreestampId(id));
+  for (const valid of [".", "..", "_", "-", ".prefix", "a".repeat(256)]) assert.ok(validTreestampId(valid));
+  for (const invalid of [undefined, null, "", "has space", "../escape", "é", "name\n", 1]) {
+    assert.equal(validTreestampId(invalid), false, String(invalid));
+    if (typeof invalid === "string") assert.throws(() => valuesFromQuery(new URLSearchParams({ id: invalid })), /Invalid/);
+  }
+  assert.deepEqual(valuesFromQuery(new URLSearchParams({ id })), { id });
+  assert.equal(previewParams({ root: ".", document: "README.md", id }).get("id"), id);
+  assert.equal(sourceSelection({ root: ".", document: "README.md", id }).id, id);
+
+  const { EXAMPLES } = await import("../../src/treestamp_web/static/example.js");
+  const data = structuredClone(Object.values(EXAMPLES)[0]);
+  data.state.source.id = id;
+  data.permalink += `&id=${id}`;
+  assert.ok(preparePreview(data, "https://example.org").address.includes(`id=${id}`));
+  assert.equal(capturedValues(data.state).id, id);
+  const editor = { owner: data.repository.owner, repo: data.repository.name, ref: data.ref.commit, root: data.root, document: data.document, id: "stale-input", state: data.state, rows: [] };
+  assert.equal(opBody(editor, data.settings, false, "restore").id, id);
+  data.state.source.id = "different";
+  assert.throws(() => preparePreview(data, "https://example.org"), /previous tree is unchanged/);
+  data.state.source.id = null;
+  assert.equal(isDisplayableSession(data.state), false);
+});
+
+test("short generated IDs use controlled random bytes and document metadata stays separate", () => {
+  const generated = generateTreestampId({ getRandomValues(bytes) { bytes.set([0, 31, 32, 255]); return bytes; } });
+  assert.equal(generated, "tree-a7a7");
+  assert.ok(validTreestampId(generated));
+  assert.match(generateTreestampId(), /^tree-[a-z2-7]{4}$/);
+  const state = { source: { id: "opening" } };
+  assert.equal(draftId(state), "opening");
+  assert.equal(draftId({ ...state, draft_id: null }), null);
+  assert.equal(draftId({ ...state, draft_id: "edited" }), "edited");
+  assert.equal(draftId({ source: {} }), null);
+});
+
+test("ID inclusion is independent of the retained metadata value", async () => {
+  const { EXAMPLES } = await import("../../src/treestamp_web/static/example.js");
+  const state = structuredClone(Object.values(EXAMPLES)[0].state);
+  state.draft_id = "retained";
+  assert.equal(includesId(state), true);
+  state.include_id = false;
+  assert.equal(includesId(state), false);
+  assert.equal(draftId(state), "retained");
+  assert.equal(isDisplayableSession(state), true);
+  state.include_id = true;
+  assert.equal(includesId(state), true);
+  assert.equal(draftId(state), "retained");
+  for (const invalid of [null, 0, "false"]) {
+    assert.equal(isDisplayableSession({ ...state, include_id: invalid }), false);
+  }
+  assert.equal(isDisplayableSession({ ...state, draft_id: null }), false);
+  assert.equal(includesId({ source: {} }), false);
+});
+
+test("pristine example recognition normalizes only ID metadata without changing captured state", async () => {
+  const { EXAMPLES } = await import("../../src/treestamp_web/static/example.js");
+  const bundled = Object.values(EXAMPLES)[0].state;
+  const saved = structuredClone(bundled);
+  saved.source.id = "tree-abcd";
+  saved.draft_id = saved.initial_id = saved.source.id;
+  saved.include_id = true;
+  const before = structuredClone(saved);
+  assert.equal(isPristineExampleState(saved, bundled), true);
+  assert.equal(isPristineExampleState(bundled, bundled), true);
+  assert.deepEqual(saved, before);
+  const reordered = Object.fromEntries(Object.entries(saved).reverse());
+  assert.equal(isPristineExampleState(reordered, bundled), true);
+  delete saved.draft_id;
+  delete saved.initial_id;
+  assert.equal(isPristineExampleState(saved, bundled), true);
+  for (const change of [
+    state => { state.draft_id = "renamed"; },
+    state => { state.draft_id = null; },
+    state => { state.initial_id = null; },
+    state => { state.include_id = false; },
+    state => { state.curation.settings.style = "ascii"; },
+    state => { state.curation.annotations[0].text += " edited"; },
+    state => { state.initial_curation.hidden = []; },
+    state => { state.source.region = 1; },
+    state => { state.source.commit = "f".repeat(40); },
+    state => { state.baseline = "captured document"; },
+    state => { state.revision += 1; },
+    state => { state.generation += "new"; },
+    state => { state.extra = true; },
+  ]) {
+    const edited = structuredClone(saved);
+    change(edited);
+    assert.equal(isPristineExampleState(edited, bundled), false);
+  }
+  assert.equal(isPristineExampleState({}, bundled), false);
+});
+
+test("captured source locations survive edits without entering public selectors", async () => {
+  const source = { region: 2, id: "opening" };
+  assert.ok(sourceQueryMatches(new URLSearchParams({ id: "opening" }), source));
+  assert.equal(sourceQueryMatches(new URLSearchParams({ id: "other" }), source), false);
+  assert.ok(sourceQueryMatches(new URLSearchParams(), { region: 1 }));
+  const { EXAMPLES } = await import("../../src/treestamp_web/static/example.js");
+  const data = structuredClone(Object.values(EXAMPLES)[0]);
+  data.state.source.region = 2;
+  data.state.draft_id = "edited";
+  data.state.initial_id = null;
+  const prepared = preparePreview(data, "https://example.org");
+  assert.equal(new URL(prepared.address, "https://example.org").search, new URL(data.permalink, "https://example.org").search);
+  const request = opBody({ state: data.state, rows: [] }, data.settings, false, "identifier", "", "renamed");
+  assert.equal(request.region, 2);
+  assert.equal(request.state.draft_id, "edited");
+  assert.equal(request.op.text, "renamed");
+  data.state.draft_id = "bad value";
+  assert.equal(isDisplayableSession(data.state), false);
 });
 
 test("operation bodies retain the captured source and baseline while editing curation", () => {

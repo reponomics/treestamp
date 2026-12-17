@@ -25,6 +25,8 @@ from treestamp.model import TEXT_STYLES
 from treestamp.tui_chrome import EDITOR_COMMANDS, HELP, EditorFooter
 from treestamp.tui_dialogs import (
     ConfirmScreen,
+    IdentifierScreen,
+    NoticeScreen,
     PreviewScreen,
     PromptScreen,
 )
@@ -101,6 +103,7 @@ class TreestampApp(App[bool]):
         Binding("s", "style", "Style"),
         Binding("t", "attribution", "Footer", tooltip="Toggle the attribution trailer"),
         Binding("A", "alignment", "Align", tooltip="Align annotations in output"),
+        Binding("I", "identifier", "Treestamp ID", show=False),
         Binding("v", "preview", "Preview"),
         Binding("y", "copy", "Copy MD", tooltip="Copy the complete Markdown treestamp"),
         Binding("e", "svg_export", "SVG", tooltip="Save or copy SVG"),
@@ -180,7 +183,20 @@ class TreestampApp(App[bool]):
         if self.editor.state.artifact_warnings:
             self._set_status(status, error=True)
         self._notify_repository_state(include_tree=True)
-        self._offer_placement()
+        messages = (
+            [self.editor.state.opening_notice]
+            if self.editor.state.opening_notice
+            else []
+        )
+        if self.editor.state.source_format == "markdown":
+            messages.extend(self.editor.state.artifact_warnings)
+        if messages:
+            self.push_screen(
+                NoticeScreen("\n\n".join(messages)),
+                lambda _: self._offer_placement(),
+            )
+        else:
+            self._offer_placement()
 
     def _notify_repository_state(self, *, include_tree: bool = False) -> None:
         repository = self.editor.state.snapshot.repo
@@ -287,11 +303,15 @@ class TreestampApp(App[bool]):
                 self.editor.state.snapshot.repo
             )
             container = self.editor.state.source_format.upper()
-            self.document_controls.update(f"{container} · {_safe_text(str(relative))}")
+            context = f"{container} · {relative}"
             state = "Unsaved changes" if dirty else "Saved"
         else:
-            self.document_controls.update("New treestamp")
+            context = "New treestamp"
             state = "Modified draft" if dirty else "New draft"
+        if self.editor.state.treestamp_id is not None:
+            context = f"ID: {self.editor.state.treestamp_id} · {context}"
+        self.document_controls.update(_safe_text(context))
+        self.document_controls.tooltip = _safe_text(context)
         self.save_state.update(state)
         self.save_state.set_class(dirty, "modified")
         # Update the existing binding, preserving one footer action for this key.
@@ -390,6 +410,37 @@ class TreestampApp(App[bool]):
 
     async def action_alignment(self) -> None:
         await self._edit_and_refresh(partial(_toggle_alignment, self.session))
+
+    def action_identifier(self) -> None:
+        self.push_screen(
+            IdentifierScreen(
+                "Treestamp ID",
+                self.editor.state.treestamp_id or "",
+                description="Optional; leave blank for an anonymous treestamp.",
+                generate=self.editor.identifier_candidate,
+            ),
+            self._accept_identifier,
+        )
+
+    async def _accept_identifier(self, value: str | None) -> None:
+        if value is None:
+            self._set_status("Treestamp ID edit cancelled.")
+            return
+        accepted, error = self._apply_edit(
+            partial(self.editor.set_identifier, value or None)
+        )
+        if not accepted:
+            self.push_screen(
+                IdentifierScreen(
+                    "Treestamp ID",
+                    value,
+                    description=error,
+                    generate=self.editor.identifier_candidate,
+                ),
+                self._accept_identifier,
+            )
+            return
+        await self.refresh_tree("Treestamp ID updated in draft.")
 
     def action_annotate(self) -> None:
         self._sync_cursor()

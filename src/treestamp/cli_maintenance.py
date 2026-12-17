@@ -7,7 +7,6 @@ from typing import TYPE_CHECKING
 
 from treestamp.artifacts import prepare_artifact_write
 from treestamp.document import (
-    Document,
     PreparedWrite,
     validate_source_tree,
 )
@@ -68,7 +67,7 @@ def prepare_maintenance(source: LoadedSource, *, check: bool = False) -> Mainten
         tree_path(path, document.settings.root) for path in document.hidden
     )
     tree = update(document.tree, target.tree, document.settings, hidden=hidden)
-    maintained = Document(tree, document.settings, document.hidden)
+    maintained = replace(document, tree=tree)
     assert source.artifact is not None
     prepared = prepare_artifact_write(
         replace(source.artifact, document=maintained),
@@ -76,5 +75,6 @@ def prepare_maintenance(source: LoadedSource, *, check: bool = False) -> Mainten
         expected=previous,
         repository=source.repository,
         preserve_config_bytes=check,
+        region_index=source.artifact.region_index,
     )
     return Maintenance(prepared, unmatched_notes(document.tree, tree))

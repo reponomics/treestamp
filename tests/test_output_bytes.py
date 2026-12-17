@@ -19,7 +19,7 @@ import pytest
 
 import treestamp
 from tests.conftest import Repo
-from treestamp.document import Document, render_region
+from treestamp.document import Document, parse_document, render_region
 from treestamp.gitio import capture_snapshot
 from treestamp.model import Settings, initial_tree
 
@@ -53,23 +53,26 @@ def stamped(repo: Repo) -> Repo:
     return repo
 
 
-def expected_region(repo: Repo) -> bytes:
+def expected_region(repo: Repo, identifier: str | None = None) -> bytes:
     settings = Settings()
     target = capture_snapshot(repo.path)
     tree = initial_tree(target.tree, settings)
-    document = Document(tree, settings)
+    document = Document(tree, settings, id=identifier)
     return render_region(document, ".").encode("utf-8")
 
 
 def test_print_writes_the_treestamp_as_line_feeds(repo: Repo) -> None:
     output = cli_bytes(stamped(repo), "--print")
     assert b"\r\n" not in output
-    assert output == expected_region(repo)
+    assert output == expected_region(repo, parse_document(output).id)
 
 
 def test_explicit_new_print_has_identical_bytes(repo: Repo) -> None:
     stamped(repo)
-    assert cli_bytes(repo, "new", "--print") == cli_bytes(repo, "--print")
+    automatic = cli_bytes(repo, "--print")
+    identifier = parse_document(automatic).id
+    assert identifier is not None
+    assert cli_bytes(repo, "new", "--id", identifier, "--print") == automatic
 
 
 def test_redirecting_print_produces_a_document_check_calls_current(
