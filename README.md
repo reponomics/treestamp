@@ -122,7 +122,7 @@ Paste the whole block, including the markers, anywhere in your project's documen
 <!-- treestamp:end -->
 ````
 
-Files may contain several named or anonymous treestamps. Commands load the first by default; use `treestamp load README.md --id overview` to select a unique ID. See [multiple treestamps](https://github.com/reponomics/treestamp/blob/main/docs/cli-reference.md#multiple-treestamps) for creation, naming, and targeted maintenance.
+Files may contain several named or anonymous treestamps. Use `treestamp load README.md --id overview` to select a unique ID. See [multiple treestamps](https://github.com/reponomics/treestamp/blob/main/docs/cli-reference.md#multiple-treestamps) for creation, naming, and targeted maintenance.
 
 #### SVG instead of a text block
 

@@ -552,9 +552,22 @@ function finishIncoming(ticket, opening) {
   restoreIncoming(ticket);
 }
 
+const openingDialog = document.getElementById("opening-dialog");
+
+function showOpeningNotice(body) {
+  if (!body.opening_notice) return Promise.resolve();
+  document.getElementById("opening-message").textContent = body.opening_notice;
+  return new Promise((resolve) => {
+    openingDialog.addEventListener("close", resolve, { once: true });
+    openingDialog.showModal();
+  });
+}
+
 async function acceptResponse(body, opening, ticket) {
   try {
     const prepared = preparePreview(body, window.location.origin);
+    if (opening) await showOpeningNotice(body);
+    if (ticket !== generation) return false;
     if (opening && body.placement?.total > 0) {
       // Validate the transfer tree before exposing either part of the preview.
       preparePreview({ ...body, rows: body.placement.rows }, window.location.origin);
@@ -600,6 +613,7 @@ function rejectResponse(body, responseStatus) {
 async function call(url, init, { abortable }) {
   restoreIncoming();
   placement.cancel();
+  if (openingDialog.open) openingDialog.close();
   if (controller) controller.abort();
   const mine = new AbortController();
   if (abortable) controller = mine;
@@ -1024,6 +1038,7 @@ document.getElementById("draft-id-form").addEventListener("submit", async event 
 function loadExample(name, { fresh = false, id, state } = {}) {
   restoreIncoming();
   placement.cancel();
+  if (openingDialog.open) openingDialog.close();
   if (controller) controller.abort();
   controller = null;
   generation += 1;

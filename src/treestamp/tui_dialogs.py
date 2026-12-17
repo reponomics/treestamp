@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, ClassVar
 
 from textual.binding import Binding
-from textual.containers import Horizontal, Vertical
+from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.screen import ModalScreen
 from textual.widgets import Button, Input, Label, Static, TextArea
 
@@ -102,6 +102,43 @@ class IdentifierScreen(PromptScreen):
             field.value = candidate
             field.focus()
             field.cursor_position = len(field.value)
+
+
+class NoticeScreen(ModalScreen[None]):
+    """Acknowledge opening information before any note-transfer workflow."""
+
+    BINDINGS: ClassVar[list[BindingType]] = [
+        Binding("escape,enter", "close", "Close"),
+    ]
+    DEFAULT_CSS = """
+    NoticeScreen { align: center middle; }
+    .notice-panel { width: 90%; max-width: 90; height: 90%; max-height: 20;
+                    padding: 1 2; border: round $accent; background: $surface; }
+    .notice-panel Label { text-style: bold; margin-bottom: 1; }
+    #notice-body { height: 1fr; }
+    #notice-close { height: 1; min-width: 8; border: none; margin-top: 1; }
+    """
+
+    def __init__(self, message: str) -> None:
+        super().__init__()
+        self.message = message
+
+    def compose(self) -> ComposeResult:
+        with Vertical(classes="notice-panel"):
+            yield Label("Treestamp selection", markup=False)
+            with VerticalScroll(id="notice-body"):
+                yield Static(self.message, markup=False, id="opening-notice")
+            yield Button("Close", id="notice-close")
+
+    def on_mount(self) -> None:
+        self.query_one(Button).focus()
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        event.stop()
+        self.action_close()
+
+    def action_close(self) -> None:
+        self.dismiss(None)
 
 
 class ConfirmScreen(ModalScreen[bool]):

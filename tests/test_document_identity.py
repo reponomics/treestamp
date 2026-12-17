@@ -216,3 +216,12 @@ def test_identifier_candidate_retries_known_ids_without_mutating_captured_draft(
     assert path.read_bytes() == content
     with pytest.raises(MarkerError, match="cannot prove"):
         editor.set_identifier("tree-aaab")
+
+
+def test_fallback_notice_only_describes_an_unqualified_multi_region_open() -> None:
+    content = packed(stamp("one"), stamp("two"))
+    assert parse_artifact(content).opening_notice
+    assert parse_artifact(content, treestamp_id="one").opening_notice is None
+    assert parse_artifact(content, region_index=1).opening_notice is None
+    assert parse_artifact(packed(stamp("one"))).opening_notice is None
+    assert parse_artifact(render_svg(stamp("one")).encode()).opening_notice is None

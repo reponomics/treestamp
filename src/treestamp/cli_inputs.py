@@ -90,6 +90,7 @@ class LoadedSource:
             artifact_warnings=self.artifact.warnings,
             treestamp_id=self.document.id,
             region_index=self.artifact.region_index,
+            opening_notice=self.artifact.opening_notice,
         )
 
 

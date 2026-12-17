@@ -72,6 +72,7 @@ class EditorState:
     artifact_warnings: tuple[str, ...] = ()
     treestamp_id: str | None = None
     region_index: int | None = None
+    opening_notice: str | None = None
 
     @property
     def root(self) -> Path:
@@ -132,6 +133,7 @@ def _prepare_state(
     artifact_warnings: tuple[str, ...] = (),
     treestamp_id: str | None = None,
     region_index: int | None = None,
+    opening_notice: str | None = None,
 ) -> EditorState:
     treestamp_id = _selected_document_id(document, treestamp_id)
     if saved is not None:
@@ -165,6 +167,7 @@ def _prepare_state(
         artifact_warnings=artifact_warnings,
         treestamp_id=treestamp_id,
         region_index=region_index,
+        opening_notice=opening_notice,
     )
     if document is not None:
         state.reconciliation = Reconciliation(document.tree, session)
@@ -222,6 +225,7 @@ class EditorController:
         artifact_warnings: tuple[str, ...] = (),
         treestamp_id: str | None = None,
         region_index: int | None = None,
+        opening_notice: str | None = None,
     ) -> None:
         document = loaded_document or (
             Document(tree, settings, hidden, treestamp_id) if tree is not None else None
@@ -239,6 +243,7 @@ class EditorController:
                 artifact_warnings,
                 treestamp_id,
                 region_index,
+                opening_notice,
             )
         )
 
@@ -264,6 +269,7 @@ class EditorController:
             artifact.appearance,
             artifact.warnings,
             region_index=artifact.region_index,
+            opening_notice=artifact.opening_notice,
         )
 
     def prepare_new(self, root: str, *, treestamp_id: str | None = None) -> EditorState:

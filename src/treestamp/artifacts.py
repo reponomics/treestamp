@@ -23,7 +23,11 @@ from treestamp.document import (
     resolve_region_index,
     validate_treestamp_id,
 )
-from treestamp.document_regions import identity_warnings, validate_region_index
+from treestamp.document_regions import (
+    identity_warnings,
+    scan_regions,
+    validate_region_index,
+)
 from treestamp.errors import MarkerError
 from treestamp.gitio import checked_path, document_path
 from treestamp.svg import SvgAppearance, parse_svg, render_svg
@@ -53,10 +57,22 @@ class Artifact:
     appearance: SvgAppearance = _DEFAULT_APPEARANCE
     warnings: tuple[str, ...] = ()
     region_index: int | None = field(default=None, compare=False)
+    opening_notice: str | None = field(default=None, compare=False)
 
     def __post_init__(self) -> None:
         if self.format not in ("markdown", "svg"):
             raise MarkerError(f"unsupported artifact format: {self.format!r}")
+
+
+def _opening_notice(
+    content: bytes, selector: str | None, ordinal: int | None
+) -> str | None:
+    if selector is not None or ordinal is not None or len(scan_regions(content)) < 2:
+        return None
+    return (
+        "Multiple treestamps found; opened the first without an ID selector. "
+        "Use a unique ID to select a specific treestamp."
+    )
 
 
 @overload
@@ -116,6 +132,7 @@ def parse_artifact(
         Artifact(
             document,
             warnings=identity_warnings(content),
+            opening_notice=_opening_notice(content, treestamp_id, ordinal),
             region_index=resolve_region_index(
                 content,
                 treestamp_id=treestamp_id,

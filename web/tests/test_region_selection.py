@@ -250,3 +250,30 @@ def test_captured_locator_requires_a_positive_integer(
     with pytest.raises(PreviewError) as failure:
         parse_op_request(body)
     assert failure.value.code == "invalid_state"
+
+
+@pytest.mark.parametrize("identities", [[None, "other"], ["same", "same"]])
+def test_fallback_notice_is_opening_only(
+    repo: Repo, identities: list[str | None]
+) -> None:
+    service, _ = service_for(mixed_source(repo, identities))
+    opened = preview(service)
+    assert opened.opening_notice
+    assert opened.to_dict(None)["opening_notice"] == opened.opening_notice
+    assert "opening_notice" not in opened.state
+    assert op(service, opened, "restore").opening_notice is None
+    assert op(service, opened, "annotate", "", "updated").opening_notice is None
+
+
+def test_explicit_selection_has_no_fallback_notice(repo: Repo) -> None:
+    service, _ = service_for(mixed_source(repo, ["one", "two"]))
+    assert preview(service, id="two").opening_notice is None
+
+
+def test_explicit_selection_reports_identity_warnings_without_fallback(
+    repo: Repo,
+) -> None:
+    service, _ = service_for(mixed_source(repo, ["target", "other", "other"]))
+    opened = preview(service, id="target")
+    assert opened.opening_notice == " ".join(opened.warnings)
+    assert op(service, opened, "restore").opening_notice is None

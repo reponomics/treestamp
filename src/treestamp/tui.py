@@ -26,6 +26,7 @@ from treestamp.tui_chrome import EDITOR_COMMANDS, HELP, EditorFooter
 from treestamp.tui_dialogs import (
     ConfirmScreen,
     IdentifierScreen,
+    NoticeScreen,
     PreviewScreen,
     PromptScreen,
 )
@@ -182,7 +183,20 @@ class TreestampApp(App[bool]):
         if self.editor.state.artifact_warnings:
             self._set_status(status, error=True)
         self._notify_repository_state(include_tree=True)
-        self._offer_placement()
+        messages = (
+            [self.editor.state.opening_notice]
+            if self.editor.state.opening_notice
+            else []
+        )
+        if self.editor.state.source_format == "markdown":
+            messages.extend(self.editor.state.artifact_warnings)
+        if messages:
+            self.push_screen(
+                NoticeScreen("\n\n".join(messages)),
+                lambda _: self._offer_placement(),
+            )
+        else:
+            self._offer_placement()
 
     def _notify_repository_state(self, *, include_tree: bool = False) -> None:
         repository = self.editor.state.snapshot.repo

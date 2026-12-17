@@ -27,7 +27,7 @@ Fresh treestamps receive an ID such as `tree-k7qm`: `tree-` plus four random low
 
 IDs are optional, case-sensitive, nonempty strings of ASCII letters, digits, dots, underscores, or hyphens, in any order. There is no required prefix or leading character. Use `--id=-` for a name that looks like an option. Both editors let you assign or change an ID and omit it from output. In the terminal, press `I` or search for **Set treestamp ID**; **Assign ID** fills a candidate and **Apply** accepts it. In the web settings, **Include ID** controls whether the config contains the ID without changing its value; **Change ID** opens the naming dialog. Omitting the ID removes the TOML `id` field. Existing anonymous treestamps remain anonymous until explicitly named.
 
-A file may contain any mixture of named and anonymous treestamps. Without `--id`, commands load the first treestamp in source order. Use an ID to target another treestamp:
+A file may contain any mixture of named and anonymous treestamps. Without `--id`, commands currently fall back to the first treestamp found. This fallback is a convenience, not a stable selection contract; use a unique ID to select a particular treestamp. When opening a multi-treestamp document without an ID, both editors explain the fallback in a modal before any note transfer. Close the notice to continue. Relevant identity warnings appear in the same modal. For deliberate selection:
 
 ```bash
 treestamp load README.md --id overview --print

@@ -415,6 +415,7 @@ class Preview:
     placement: dict[str, object] | None = None
     source_format: str = "markdown"
     svg_appearance: SvgAppearance = SvgAppearance()
+    opening_notice: str | None = None
 
     def permalink(self, public_base_url: str | None) -> str:
         root, document = path_value(self.root), path_value(self.document)
@@ -454,6 +455,7 @@ class Preview:
             "loaded": self.loaded,
             "dirty": self.dirty,
             "notice": self.notice,
+            **({"opening_notice": self.opening_notice} if self.opening_notice else {}),
             "settings": settings,
             "entries": self.entries,
             "root_children": self.root_children,
@@ -654,6 +656,12 @@ class PreviewService:
             warnings=([request.notice] if request.notice else []) + warnings,
         )
         if loaded is not None:
+            artifact = loaded[0]
+            if artifact.format == "markdown":
+                messages = [artifact.opening_notice, *artifact.warnings]
+                result = replace(
+                    result, opening_notice=" ".join(filter(None, messages)) or None
+                )
             from treestamp_web.placement import summary
 
             review = Reconciliation(loaded[0].document.tree, session)

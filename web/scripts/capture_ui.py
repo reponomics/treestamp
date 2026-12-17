@@ -305,6 +305,16 @@ def show_long_id(page: Page) -> None:
     page.locator("#change-id").scroll_into_view_if_needed()
 
 
+def show_opening_notice(page: Page, url: str, repo: str) -> None:
+    page.goto(f"{url}/{repo}?document=multiple.md", wait_until="domcontentloaded")
+    visible(page, "#opening-dialog")
+
+
+def close_opening_notice(page: Page) -> None:
+    page.locator("#opening-dialog button").click()
+    visible(page, "#rows .row")
+
+
 def capture_profile(
     browser: Browser,
     args: argparse.Namespace,
@@ -351,6 +361,8 @@ def capture_profile(
         ("id-dialog", lambda: show_id_dialog(page)),
         ("id-disabled", lambda: show_id_disabled(page)),
         ("id-long", lambda: show_long_id(page)),
+        ("opening-notice", lambda: show_opening_notice(page, args.url, args.repo)),
+        ("opening-accepted", lambda: close_opening_notice(page)),
     ]
     if name == "phone":
         actions.insert(1, ("welcome-narrow", lambda: show_welcome(page, args.url)))

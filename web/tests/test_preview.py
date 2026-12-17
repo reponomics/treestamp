@@ -202,6 +202,7 @@ def test_branch_link_notice(fake: FakeGitHub) -> None:
     service, _ = service_for(fake)
     result = preview(service, url="https://github.com/o/r/blob/main/README.md")
     assert result.repository.ref == "HEAD" and "ignored" in result.warnings[0]
+    assert result.opening_notice is None
 
 
 def test_open_updates_before_editing_and_keeps_baseline(

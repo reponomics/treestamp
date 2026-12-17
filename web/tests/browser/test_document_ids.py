@@ -16,7 +16,7 @@ from playwright.sync_api import Page, expect  # noqa: E402
 
 from treestamp.document import Document, render_region  # noqa: E402
 from treestamp.gitio import capture_snapshot  # noqa: E402
-from treestamp.model import Settings  # noqa: E402
+from treestamp.model import Node, Settings  # noqa: E402
 from treestamp.session import TreeSession  # noqa: E402
 from treestamp.svg import SvgAppearance, parse_svg, render_svg  # noqa: E402
 
@@ -64,6 +64,19 @@ def named_service(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
         render_region(documents[0])
         + render_region(documents[1]).replace("./", "invalid root", 1),
         encoding="utf-8",
+    )
+    stale = replace(
+        documents[0],
+        tree=replace(
+            documents[0].tree,
+            children=(
+                *documents[0].tree.children,
+                Node("gone.py", "gone.py", "file", annotation="Keep this note"),
+            ),
+        ),
+    )
+    (fixture.path / "transfer.md").write_text(
+        render_region(stale) + render_region(documents[1]), encoding="utf-8"
     )
     _git(fixture.path, "add", ".")
     _git(fixture.path, "commit", "-qm", "named treestamps")
@@ -115,6 +128,7 @@ def test_source_browser_loads_first_or_requested_id_and_preserves_draft_on_error
     page.locator("#entry-browse").click()
     page.locator('#source-browser [data-path="multiple.md"]').click()
     page.locator("#source-load").click()
+    page.locator("#opening-dialog button").click()
     expect(page.locator("#rows .row").first).to_be_visible()
     assert captured(page)["source"]["id"] == "overview"
     draft = page.evaluate("localStorage.getItem('treestamp.current-draft')")
@@ -163,6 +177,7 @@ def test_anonymous_first_region_retains_location_through_assignment_and_reload(
 ) -> None:
     page.set_viewport_size({"width": 390, "height": 844})
     page.goto(f"{named_service}/fixture/repo?document=mixed.md")
+    page.locator("#opening-dialog button").click()
     expect(page.locator("#workspace")).to_be_visible()
     state = captured(page)
     assert state["source"]["region"] == 1
@@ -192,6 +207,7 @@ def test_first_region_load_ignores_damaged_sibling(
     page: Page, named_service: str
 ) -> None:
     page.goto(f"{named_service}/fixture/repo?document=damaged.md")
+    page.locator("#opening-dialog button").click()
     expect(page.locator("#workspace")).to_be_visible()
     assert captured(page)["source"]["id"] == "overview"
 
