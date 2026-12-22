@@ -141,4 +141,4 @@ def test_in_flight_actions_cannot_be_dismissed_by_outside_clicks(
             "# saved after outside click"
         )
     else:
-        expect(page.locator("#tree-document")).to_have_text("")
+        expect(page.locator("#workspace")).to_be_visible()

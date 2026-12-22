@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import pytest
 
+from treestamp.document import parse_document
+
 pytest.importorskip("playwright.sync_api")
 from playwright.sync_api import Page, expect  # noqa: E402
 
@@ -105,6 +107,59 @@ def test_existing_example_links_still_open_without_api_requests(
     assert requests == []
 
 
+def test_pristine_generated_example_restores_offline_with_its_exact_id_and_state(
+    page: Page, service: str
+) -> None:
+    page.goto(service + "/")
+    page.locator("#explore-example").click()
+    expect(page.locator("#workspace")).to_be_visible()
+    original = page.locator("#region").text_content()
+    identifier = parse_document(original.encode()).id
+    assert identifier is not None
+    address = page.url
+    requests: list[str] = []
+    page.on(
+        "request",
+        lambda request: (
+            requests.append(request.url) if "/api/" in request.url else None
+        ),
+    )
+    page.route("**/api/**", lambda route: route.abort())
+    page.reload()
+    expect(page.locator("#region")).to_have_text(original)
+    assert page.url == address
+    page.locator(".wordmark").click()
+    page.reload()
+    page.locator("#entry-return-welcome").click()
+    expect(page.locator("#region")).to_have_text(original)
+    assert (
+        parse_document(page.locator("#region").text_content().encode()).id == identifier
+    )
+    assert page.url == address
+    assert requests == []
+
+
+def test_edited_example_uses_service_restore_and_retains_its_saved_work(
+    page: Page, service: str
+) -> None:
+    page.goto(service + "/")
+    page.locator("#explore-example").click()
+    row = page.locator('.row[data-path="pyproject.toml"]')
+    row.focus()
+    page.locator("#row-note").click()
+    page.locator("#note-text").fill("Edited example annotation")
+    page.locator("#note-save").click()
+    expect(row.locator(".note")).to_have_text("# Edited example annotation")
+    saved = page.evaluate("localStorage.getItem('treestamp.current-draft')")
+    page.route("**/api/**", lambda route: route.abort())
+    with page.expect_request("**/api/op") as request:
+        page.reload()
+    annotations = request.value.post_data_json["state"]["curation"]["annotations"]
+    assert any(note["text"] == "Edited example annotation" for note in annotations)
+    expect(page.locator("#error")).to_be_visible()
+    assert page.evaluate("localStorage.getItem('treestamp.current-draft')") == saved
+
+
 def test_reselecting_example_replaces_notes_with_its_original_curation(
     page: Page, service: str
 ) -> None:
@@ -118,7 +173,14 @@ def test_reselecting_example_replaces_notes_with_its_original_curation(
     page.locator("#note-text").press("Enter")
     expect(row.locator(".note")).to_have_text("# My custom note")
     explore_from_editor(page)
-    expect(page.locator("#region")).to_have_text(original)
+    expect(row.locator(".note")).to_have_text("# Package metadata and dependencies")
+    recreated = page.locator("#region").text_content()
+    before, after = (
+        parse_document(original.encode()),
+        parse_document(recreated.encode()),
+    )
+    assert before.tree == after.tree and before.settings == after.settings
+    assert before.id != after.id
 
 
 def test_example_replaces_queued_edits_without_accepting_late_responses(

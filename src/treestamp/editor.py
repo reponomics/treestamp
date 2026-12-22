@@ -28,7 +28,16 @@ from treestamp.document import (
     publish_write,
     read_insertion_document,
     render_region,
+    resolve_region_index,
+    validate_id_change,
     validate_source_tree,
+    validate_treestamp_id,
+)
+from treestamp.document_io import insertion_point
+from treestamp.document_regions import (
+    generate_treestamp_id,
+    region_identifier,
+    scan_regions,
 )
 from treestamp.errors import MarkerError
 from treestamp.gitio import Snapshot, capture_snapshot, document_path
@@ -61,6 +70,9 @@ class EditorState:
     source_format: ArtifactFormat = "markdown"
     svg_appearance: SvgAppearance = _DEFAULT_APPEARANCE
     artifact_warnings: tuple[str, ...] = ()
+    treestamp_id: str | None = None
+    region_index: int | None = None
+    opening_notice: str | None = None
 
     @property
     def root(self) -> Path:
@@ -69,11 +81,16 @@ class EditorState:
     @property
     def dirty(self) -> bool:
         """Compare publishable bytes, including the loaded document's formatting."""
-        document = _document(self.session)
+        document = _document(self.session, self.treestamp_id)
         try:
             if isinstance(self.baseline, DocumentSnapshot):
                 proposed = prepare_artifact_content(
-                    Artifact(document, self.source_format, self.svg_appearance),
+                    Artifact(
+                        document,
+                        self.source_format,
+                        self.svg_appearance,
+                        region_index=self.region_index,
+                    ),
                     self.baseline.content,
                 )
                 return proposed != self.baseline.content
@@ -83,15 +100,26 @@ class EditorState:
             return True
 
 
-def _document(session: TreeSession) -> Document:
+def _document(session: TreeSession, treestamp_id: str | None = None) -> Document:
     hidden = frozenset(
         repo_path(path, session.settings.root) for path in session.saved_hidden()
     )
-    return Document(session.printed_tree(), session.settings, hidden)
+    return Document(session.printed_tree(), session.settings, hidden, treestamp_id)
 
 
 def _region_bytes(document: Document) -> bytes:
     return render_region(document).encode("utf-8", "surrogateescape")
+
+
+def _selected_document_id(
+    document: Document | None, selector: str | None
+) -> str | None:
+    selector = validate_treestamp_id(selector)
+    if document is None:
+        return selector
+    if selector is not None and document.id != selector:
+        raise MarkerError("loaded treestamp id does not match selection")
+    return document.id
 
 
 def _prepare_state(
@@ -103,7 +131,15 @@ def _prepare_state(
     source_format: ArtifactFormat = "markdown",
     svg_appearance: SvgAppearance = _DEFAULT_APPEARANCE,
     artifact_warnings: tuple[str, ...] = (),
+    treestamp_id: str | None = None,
+    region_index: int | None = None,
+    opening_notice: str | None = None,
 ) -> EditorState:
+    treestamp_id = _selected_document_id(document, treestamp_id)
+    if saved is not None:
+        region_index = _loaded_region_index(
+            saved, document, source_format, region_index
+        )
     validate_source_tree(snapshot.tree, settings)
     hidden = (
         frozenset(tree_path(item, settings.root) for item in document.hidden)
@@ -116,9 +152,9 @@ def _prepare_state(
         else None
     )
     session = TreeSession(snapshot.tree, settings, tree, hidden)
-    accepted = _region_bytes(_document(session))
+    accepted = _region_bytes(_document(session, treestamp_id))
     if source_format == "svg":
-        render_svg(_document(session), svg_appearance)
+        render_svg(_document(session, treestamp_id), svg_appearance)
     baseline = saved or (_region_bytes(document) if document else accepted)
     state = EditorState(
         session,
@@ -129,11 +165,31 @@ def _prepare_state(
         source_format=source_format,
         svg_appearance=svg_appearance,
         artifact_warnings=artifact_warnings,
+        treestamp_id=treestamp_id,
+        region_index=region_index,
+        opening_notice=opening_notice,
     )
     if document is not None:
         state.reconciliation = Reconciliation(document.tree, session)
     state.status = _opening_status(state)
     return state
+
+
+def _loaded_region_index(
+    saved: DocumentSnapshot,
+    document: Document | None,
+    source_format: ArtifactFormat,
+    region_index: int | None,
+) -> int | None:
+    if source_format == "svg":
+        return 1
+    return resolve_region_index(
+        saved.content,
+        region_index=region_index,
+        treestamp_id=document.id
+        if document is not None and region_index is None
+        else None,
+    )
 
 
 def _opening_status(state: EditorState) -> str:
@@ -167,9 +223,12 @@ class EditorController:
         source_format: ArtifactFormat = "markdown",
         svg_appearance: SvgAppearance = _DEFAULT_APPEARANCE,
         artifact_warnings: tuple[str, ...] = (),
+        treestamp_id: str | None = None,
+        region_index: int | None = None,
+        opening_notice: str | None = None,
     ) -> None:
         document = loaded_document or (
-            Document(tree, settings, hidden) if tree is not None else None
+            Document(tree, settings, hidden, treestamp_id) if tree is not None else None
         )
         self._snapshots: dict[Path, DocumentSnapshot] = {}
         self.adopt(
@@ -182,12 +241,20 @@ class EditorController:
                 source_format,
                 svg_appearance,
                 artifact_warnings,
+                treestamp_id,
+                region_index,
+                opening_notice,
             )
         )
 
-    def prepare_load(self, path: str) -> EditorState:
+    def prepare_load(
+        self,
+        path: str,
+        *,
+        treestamp_id: str | None = None,
+    ) -> EditorState:
         resolved = document_path(self.state.snapshot.repo, path)
-        artifact, saved = load_artifact(resolved)
+        artifact, saved = load_artifact(resolved, treestamp_id=treestamp_id)
         assert artifact is not None and saved is not None
         document = artifact.document
         root = self.state.snapshot.repo / document.settings.root
@@ -201,9 +268,11 @@ class EditorController:
             artifact.format,
             artifact.appearance,
             artifact.warnings,
+            region_index=artifact.region_index,
+            opening_notice=artifact.opening_notice,
         )
 
-    def prepare_new(self, root: str) -> EditorState:
+    def prepare_new(self, root: str, *, treestamp_id: str | None = None) -> EditorState:
         # Accept ordinary dialog spellings while retaining canonical Git paths.
         # PurePosixPath leaves '..' intact so validation still rejects traversal.
         settings = Settings(root=PurePosixPath(root).as_posix() if root else root)
@@ -214,7 +283,9 @@ class EditorController:
             self.state.snapshot.repo / settings.root,
             repository=self.state.snapshot.repo,
         )
-        return _prepare_state(snapshot, settings, None, None, None)
+        return _prepare_state(
+            snapshot, settings, None, None, None, treestamp_id=treestamp_id
+        )
 
     def adopt(self, candidate: EditorState) -> None:
         self.state = candidate
@@ -226,13 +297,38 @@ class EditorController:
         return self.state.dirty
 
     def document(self) -> Document:
-        return _document(self.state.session)
+        return _document(self.state.session, self.state.treestamp_id)
+
+    def identifier_candidate(self) -> str:
+        existing = (
+            {self.state.treestamp_id} if self.state.treestamp_id is not None else set()
+        )
+        saved = self.state.document_snapshot
+        if saved is not None and self.state.source_format == "markdown":
+            for region in scan_regions(saved.content):
+                try:
+                    identifier = region_identifier(saved.content, region)
+                except MarkerError:
+                    continue
+                if identifier is not None:
+                    existing.add(identifier)
+        return generate_treestamp_id(existing)
+
+    def set_identifier(self, treestamp_id: str | None) -> None:
+        identifier = validate_treestamp_id(treestamp_id)
+        saved = self.state.document_snapshot
+        if saved is not None and self.state.source_format == "markdown":
+            validate_id_change(
+                saved.content, identifier, region_index=self.state.region_index
+            )
+        self.state.treestamp_id = identifier
 
     @contextmanager
     def edit(self) -> Iterator[None]:
         """Keep the accepted session intact when a candidate edit cannot export."""
         session = self.state.session
         settings = session.settings
+        identifier = self.state.treestamp_id
         collapsed, hidden = session.collapsed.copy(), session.hidden.copy()
         annotations = session.annotations.copy()
         reconciliation = self.state.reconciliation
@@ -246,6 +342,7 @@ class EditorController:
                 self.svg_text()
         except Exception:
             session.settings = settings
+            self.state.treestamp_id = identifier
             session.collapsed, session.hidden = collapsed, hidden
             session.annotations = annotations
             if reconciliation is not None and decisions is not None:
@@ -255,19 +352,33 @@ class EditorController:
     def write(self, path: str) -> str:
         repository = self.state.snapshot.repo
         destination = document_path(repository, path)
+        document = self.document()
+        region_index = (
+            self.state.region_index if destination == self.state.document_path else None
+        )
         prepared = prepare_artifact_write(
             Artifact(
-                self.document(), self.state.source_format, self.state.svg_appearance
+                document,
+                self.state.source_format,
+                self.state.svg_appearance,
+                region_index=region_index,
             ),
             destination,
             expected=self._snapshots.get(destination),
             repository=repository,
         )
+        if region_index is None:
+            region_index = (
+                1
+                if self.state.source_format == "svg"
+                else resolve_region_index(prepared.content)
+            )
         result = publish_write(prepared)
         self._snapshots[result.path] = result
         self.state.document_path = result.path
         self.state.document_snapshot = result
         self.state.baseline = result
+        self.state.region_index = region_index
         return f"Wrote treestamped document: {result.path}"
 
     def insertion_destination(self, path: str) -> DocumentSnapshot:
@@ -291,6 +402,12 @@ class EditorController:
         self.state.document_snapshot = result
         self.state.baseline = result
         self.state.source_format = "markdown"
+        offset = insertion_point(previous.content, line).marker_start
+        self.state.region_index = next(
+            index
+            for index, region in enumerate(scan_regions(result.content), 1)
+            if region.marker_start == offset
+        )
         self.state.artifact_warnings = ()
         return f"Inserted treestamp into {result.path.name} at line {line + 1}."
 
@@ -301,6 +418,7 @@ class EditorController:
         self.state.document_snapshot = saved
         self.state.baseline = saved
         self.state.source_format = "svg"
+        self.state.region_index = 1
         self.state.artifact_warnings = ()
 
     def accept_document_insertion(
@@ -329,11 +447,21 @@ class EditorController:
         if (
             self.state.source_format == "svg"
             or saved is None
-            or parse_document(saved.content, allow_absent=True) is None
+            or parse_document(
+                saved.content, allow_absent=True, region_index=self.state.region_index
+            )
+            is None
         ):
             return render_region(document)
-        content = prepare_content(document, document.settings.root, saved.content)
-        return extract_region(content).decode("utf-8-sig", "surrogateescape")
+        content = prepare_content(
+            document,
+            document.settings.root,
+            saved.content,
+            region_index=self.state.region_index,
+        )
+        return extract_region(content, region_index=self.state.region_index).decode(
+            "utf-8-sig", "surrogateescape"
+        )
 
     def svg_text(self, appearance: SvgAppearance | None = None) -> str:
         """Generate a standalone SVG without changing source identity or baseline."""

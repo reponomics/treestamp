@@ -219,7 +219,7 @@ def test_failed_atomic_replace_preserves_document(
     def fail(*args: object) -> None:
         raise OSError("injected failure")
 
-    monkeypatch.setattr("treestamp.document.os.replace", fail)
+    monkeypatch.setattr("treestamp.document_io.os.replace", fail)
     with pytest.raises(OSError):
         publish_write(prepared)
     assert path.read_bytes() == saved.content

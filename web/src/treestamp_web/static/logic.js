@@ -2,6 +2,23 @@
 
 export const DEFAULT_DOCUMENT = "README.md";
 export const ACCEPTED = "Accepted forms: owner/repo, github.com/owner/repo, or any https://github.com/owner/repo link. The editor reads the default branch.";
+export const validTreestampId = value => typeof value === "string" && value.length > 0 && !/[^A-Za-z0-9_.-]/.test(value);
+export function generateTreestampId(random = globalThis.crypto) {
+  const bytes = random.getRandomValues(new Uint8Array(4));
+  return "tree-" + [...bytes].map(byte => "abcdefghijklmnopqrstuvwxyz234567"[byte & 31]).join("");
+}
+
+export function draftId(state) {
+  return Object.hasOwn(state, "draft_id") ? state.draft_id : state.source?.id ?? null;
+}
+
+export function includesId(state) {
+  return state.include_id ?? (draftId(state) !== null);
+}
+
+export function sourceQueryMatches(query, source) {
+  return (query.get("id") ?? undefined) === source.id;
+}
 
 // ---------- keyboard navigation (matches the TUI's Cursor)
 
@@ -41,6 +58,7 @@ export function previewParams(values) {
   const params = new URLSearchParams();
   params.set("root", String(values.root || "."));
   params.set("document", String(values.document || ""));
+  if (values.id) params.set("id", values.id);
   return params;
 }
 
@@ -50,6 +68,7 @@ export function sourceSelection(values, original = {}) {
   return {
     root: preserve(String(values.root || "."), original.root),
     document: preserve(String(values.document || ""), original.document),
+    ...(values.id ? { id: values.id } : {}),
   };
 }
 
@@ -59,11 +78,15 @@ export function settingsFromValues(base, values) {
 
 export function valuesFromQuery(query) {
   for (const key of query.keys()) {
-    if (!["root", "document"].includes(key)) throw new Error(`Unsupported document option: ${key}`);
+    if (!["root", "document", "id"].includes(key)) throw new Error(`Unsupported document option: ${key}`);
   }
   const values = {};
   if (query.has("root")) values.root = query.get("root");
   if (query.has("document")) values.document = query.get("document");
+  if (query.has("id")) {
+    values.id = query.get("id");
+    if (!validTreestampId(values.id)) throw new Error("Invalid treestamp ID.");
+  }
   return values;
 }
 
@@ -142,11 +165,34 @@ function validSettings(settings) {
 
 export function isDisplayableSession(saved) {
   const source = saved?.source;
-  return Boolean(source && validPath(source.root) && validPath(source.document) && validSettings(saved.curation?.settings));
+  return Boolean(source && validPath(source.root) && validPath(source.document)
+    && (source.id === undefined || validTreestampId(source.id))
+    && (source.region === undefined || Number.isSafeInteger(source.region) && source.region > 0)
+    && ["draft_id", "initial_id"].every(key => saved[key] === undefined || saved[key] === null || validTreestampId(saved[key]))
+    && (saved.include_id === undefined || typeof saved.include_id === "boolean")
+    && (!includesId(saved) || draftId(saved) !== null)
+    && validSettings(saved.curation?.settings));
+}
+
+export function isPristineExampleState(saved, bundled) {
+  if (!isDisplayableSession(saved)) return false;
+  const opening = saved.source.id ?? null;
+  const initial = Object.hasOwn(saved, "initial_id") ? saved.initial_id : opening;
+  if (draftId(saved) !== opening || initial !== opening || includesId(saved) !== (opening !== null)) return false;
+  const comparable = state => {
+    const value = structuredClone(state);
+    delete value.source.id;
+    delete value.draft_id;
+    delete value.initial_id;
+    delete value.include_id;
+    return JSON.stringify(value, (_key, item) => item && typeof item === "object" && !Array.isArray(item)
+      ? Object.fromEntries(Object.entries(item).sort(([a], [b]) => a.localeCompare(b))) : item);
+  };
+  return comparable(saved) === comparable(bundled);
 }
 
 export function capturedValues(saved) {
-  return isDisplayableSession(saved) ? valuesFromSettings(saved.curation.settings) : null;
+  return isDisplayableSession(saved) ? { ...valuesFromSettings(saved.curation.settings), ...(saved.source.id ? { id: saved.source.id } : {}) } : null;
 }
 
 function validRow(row) {
@@ -173,6 +219,7 @@ const INCOMPLETE = "The replacement tree is incomplete. Your previous tree is un
 
 function validatePreviewSource(data) {
   if (!data.repository || ![data.repository.owner, data.repository.name, data.repository.url, data.ref?.commit, data.permalink].every(value => typeof value === "string")
+      || !isDisplayableSession(data.state)
       || !Array.isArray(data.rows) || !data.rows.length || !data.rows.every(validRow)) {
     throw new Error(INCOMPLETE);
   }
@@ -190,7 +237,8 @@ function sessionAddress(data, origin) {
   try { target = new URL(data.permalink, origin); } catch (_) { throw new Error(INCOMPLETE); }
   const path = `/${owner}/${name}@${commit}`;
   if (!GITHUB_OWNER.test(owner) || !GITHUB_REPOSITORY_NAME.test(name) || !COMMIT_ID.test(commit)
-      || url !== `https://github.com/${owner}/${name}` || target.pathname !== path) {
+      || url !== `https://github.com/${owner}/${name}` || target.pathname !== path
+      || !sourceQueryMatches(target.searchParams, data.state.source)) {
     throw new Error(INCOMPLETE);
   }
   return `${path}${target.search}#s=${encodeState(data.state)}`;
@@ -219,6 +267,8 @@ export function opBody(editor, settings, reveal, type, path, text) {
     ref: editor.ref,
     root: editor.root,
     document: editor.document,
+    ...(editor.state.source?.id ? { id: editor.state.source.id } : {}),
+    ...(editor.state.source?.region ? { region: editor.state.source.region } : {}),
     state: { ...editor.state, curation: { ...editor.state.curation, settings } },
     reveal: Boolean(reveal),
     op: { type, path: editor.rows?.find(row => row.path === path)?.identity ?? pathIdentity(path), text: text || "" },
