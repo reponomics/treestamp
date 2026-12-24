@@ -257,6 +257,11 @@ def test_api_cannot_authorize_snapshot_by_tampering_with_state(client):
         "root": first["root"],
         "document": first["document"],
         "state": first["state"],
+        **{
+            key: first["state"]["source"][key]
+            for key in ("id", "region")
+            if key in first["state"]["source"]
+        },
         "op": {"type": "restore"},
     }
     calls = client.app.state.client.calls
@@ -462,7 +467,13 @@ def test_operation_endpoint_contract_and_limits(fake: FakeGitHub) -> None:
             "repo": "r",
             "ref": first["ref"]["commit"],
             "root": ".",
+            "document": first["document"],
             "state": first["state"],
+            **{
+                key: first["state"]["source"][key]
+                for key in ("id", "region")
+                if key in first["state"]["source"]
+            },
             "reveal": True,
             "op": {"type": "toggle", "path": "sub"},
         }
@@ -619,7 +630,8 @@ def test_post_preview_opens_byte_sources_and_preserves_spaces(
     assert body["loaded"] and not body["dirty"]
     assert base64.b64decode(body["state"]["baseline"]) == content
     new = client.post(
-        "/api/preview", json={"url": "o/r", "root": path_value(root), "document": ""}
+        "/api/preview",
+        json={"url": "o/r", "root": path_value(root), "document": "", "no_id": True},
     )
     assert new.status_code == 200 and new.json()["root"] == path_value(root)
     assert new.json()["region"] == body["region"]

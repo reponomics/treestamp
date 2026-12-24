@@ -72,7 +72,7 @@ def test_example_offramp_opens_one_curated_editor_without_requests(
     expect(page.locator("#entry")).to_be_hidden()
     expect(page.locator("#example-context")).to_have_count(0)
     expect(page.locator("#active-repository")).to_have_text("reponomics/treestamp")
-    expect(page.locator(".canvas-caption")).to_be_hidden()
+    expect(page.locator("#tree-document")).to_be_visible()
     expect(page.locator("#rows")).to_contain_text("Package metadata and dependencies")
     assert requests == []
 

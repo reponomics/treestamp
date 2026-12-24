@@ -11,9 +11,13 @@ import {
   DEFAULT_DOCUMENT,
   addressFor,
   capturedValues,
+  draftId,
+  generateTreestampId,
   displayPath,
   pathKey,
   hintFor,
+  isPristineExampleState,
+  includesId,
   opBody,
   parseRoute,
   previewParams,
@@ -22,9 +26,11 @@ import {
   rowName,
   rowSuffix,
   settingsFromValues,
+  sourceQueryMatches,
   treeNavigation,
   valuesFromQuery,
   valuesFromSettings,
+  validTreestampId,
 } from "./logic.js";
 
 const fields = {
@@ -35,6 +41,7 @@ const fields = {
   attribution: document.getElementById("attribution"),
   align_annotations: document.getElementById("align_annotations"),
   document: document.getElementById("document"),
+  id: document.getElementById("treestamp-id"),
 };
 const visitRepo = document.getElementById("visit-repo");
 const status = document.getElementById("status");
@@ -102,6 +109,7 @@ function formValues() {
     align_annotations: fields.align_annotations.checked,
     root: fields.root.value,
     document: fields.document.value,
+    id: fields.id.value,
   };
 }
 
@@ -120,12 +128,16 @@ function setValues(values) {
   if ("align_annotations" in values) fields.align_annotations.checked = values.align_annotations;
   if ("root" in values) fields.root.value = values.root;
   if ("document" in values) fields.document.value = values.document;
+  if ("id" in values) fields.id.value = values.id;
 }
 
 function showSettings(data, preserveSource) {
   const values = valuesFromSettings(data.state.curation.settings);
   if (preserveSource) delete values.root;
-  else values.document = displayPath(data.document);
+  else {
+    values.document = displayPath(data.document);
+    values.id = data.state.source.id || "";
+  }
   setValues(values);
 }
 
@@ -153,6 +165,10 @@ function clearCountdown() {
 }
 
 function showError(message, hint, retryAfter, code = "") {
+  if (idDialog.open) {
+    showIdentifierError([message, hint].filter(Boolean).join(" "));
+    return;
+  }
   errorMessage.textContent = message;
   errorHint.textContent = hint || "";
   errorPanel.hidden = false;
@@ -412,8 +428,15 @@ function render(data, opening = false) {
 function presentPreview(data, prepared) {
   presented = { data, prepared };
   rowsList.classList.toggle("align-annotations", Boolean(data.state.curation.settings.align_annotations));
-  document.getElementById("tree-document").textContent = displayPath(data.document);
-  document.querySelector(".canvas-caption").hidden = !data.document;
+  const identity = draftId(data.state);
+  document.getElementById("include-id").checked = includesId(data.state);
+  document.getElementById("include-id").disabled = identifierBusy;
+  document.getElementById("change-id").disabled = !includesId(data.state) || identifierBusy;
+  const documentPath = displayPath(data.document);
+  document.getElementById("tree-document").textContent = documentPath || "No document loaded";
+  document.getElementById("tree-document").classList.toggle("metadata-value", Boolean(documentPath));
+  document.getElementById("tree-id").textContent = identity ?? "No ID assigned";
+  document.getElementById("tree-id").classList.toggle("metadata-value", identity !== null);
   status.textContent = "";
 
   document.querySelectorAll("[data-repo-branch]").forEach((node) => { node.textContent = data.repository.default_branch || "Unavailable"; });
@@ -457,11 +480,13 @@ function rememberPreviewDOM() {
   // when there was no accepted tree yet (for example, a saved draft on startup).
   const containers = [rowsList, region, document.getElementById("active-repository")];
   const contents = containers.map((node) => [node, [...node.childNodes]]);
+  const includedID = document.getElementById("include-id").checked;
   const nodes = [
-    rowsList, document.getElementById("tree-document"), document.querySelector(".canvas-caption"),
+    rowsList, document.getElementById("tree-document"), document.getElementById("tree-id"),
     status, visitRepo, repoInfo, errorPanel,
     document.getElementById("reset-tree"), document.getElementById("tree-attribution"),
     copy, copyLabel, copyStatus, revealLabel, showAll, rowNote, rowVisibility, selectedPathLabel,
+    document.getElementById("include-id"), document.getElementById("change-id"),
     ...document.querySelectorAll("[data-repo-branch], [data-repo-commit]"),
   ];
   const attributes = nodes.map((node) => [node, [...node.attributes].map(({ name, value }) => [name, value])]);
@@ -469,6 +494,7 @@ function rememberPreviewDOM() {
   // discard its icon and other child elements.
   const labels = nodes.filter((node) => !node.children.length).map((node) => [node, node.textContent]);
   return () => {
+    document.getElementById("include-id").checked = includedID;
     for (const [node, children] of contents) node.replaceChildren(...children);
     for (const [node, saved] of attributes) {
       for (const attribute of [...node.attributes]) node.removeAttribute(attribute.name);
@@ -526,9 +552,22 @@ function finishIncoming(ticket, opening) {
   restoreIncoming(ticket);
 }
 
+const openingDialog = document.getElementById("opening-dialog");
+
+function showOpeningNotice(body) {
+  if (!body.opening_notice) return Promise.resolve();
+  document.getElementById("opening-message").textContent = body.opening_notice;
+  return new Promise((resolve) => {
+    openingDialog.addEventListener("close", resolve, { once: true });
+    openingDialog.showModal();
+  });
+}
+
 async function acceptResponse(body, opening, ticket) {
   try {
     const prepared = preparePreview(body, window.location.origin);
+    if (opening) await showOpeningNotice(body);
+    if (ticket !== generation) return false;
     if (opening && body.placement?.total > 0) {
       // Validate the transfer tree before exposing either part of the preview.
       preparePreview({ ...body, rows: body.placement.rows }, window.location.origin);
@@ -574,6 +613,7 @@ function rejectResponse(body, responseStatus) {
 async function call(url, init, { abortable }) {
   restoreIncoming();
   placement.cancel();
+  if (openingDialog.open) openingDialog.close();
   if (controller) controller.abort();
   const mine = new AbortController();
   if (abortable) controller = mine;
@@ -808,13 +848,13 @@ rowsList.addEventListener("keydown", (event) => {
 });
 
 const entryFlow = new EntryFlow({
-  onCreate({ url, root }) {
-    return preview({ url, root, document: "" });
+  onCreate({ url, root, id, no_id }) {
+    return preview({ url, root, document: "", ...(no_id ? { no_id: true } : { id }) });
   },
-  onOpen({ url, document }) {
-    return preview({ url, document });
+  onOpen({ url, document, id }) {
+    return preview({ url, document, ...(id ? { id } : {}) });
   },
-  onExample() { loadExample("treestamp"); },
+  onExample() { loadExample("treestamp", { fresh: true }); },
   onCancel: resumeSession,
 });
 
@@ -849,12 +889,12 @@ async function resumeSession() {
   if (!pendingDraft || entryFlow.busy) return;
   const address = new URL(pendingDraft.address, window.location.origin);
   const example = exampleAt(pendingDraft.address);
-  if (example) { loadExample(example[0]); return; }
+  if (example) { loadExample(example[0], { state: example[2] }); return; }
   const { owner, repo, sha, saved } = parseRoute(address.pathname, address.hash);
   const values = capturedValues(saved);
   editor = { owner, repo, ref: sha, root: saved.source.root, document: saved.source.document, state: saved, rows: [], loaded: false };
   fields.url.value = `${owner}/${repo}`;
-  setValues(values);
+  setValues({ ...values, id: saved.source.id || "" });
   entryFlow.clearError();
   entryFlow.setBusy(true);
   try {
@@ -890,7 +930,7 @@ async function resetTree() {
   const example = Object.entries(EXAMPLES).find(([, data]) =>
     data.state.generation === editor.state.generation);
   if (example) {
-    loadExample(example[0]);
+    loadExample(example[0], { id: Object.hasOwn(editor.state, "initial_id") ? editor.state.initial_id : editor.state.source.id ?? null });
     return true;
   }
   const accepted = await operate("reset");
@@ -916,16 +956,110 @@ for (const name of ["style", "show_counts", "attribution", "align_annotations"])
 reveal.addEventListener("change", () => { if (editor) operate("restore"); });
 showAll.addEventListener("click", () => { if (editor) operate("unhide_all"); });
 
-function loadExample(name) {
+const idDialog = document.getElementById("id-dialog");
+const idInput = document.getElementById("draft-id");
+const idError = document.getElementById("draft-id-error");
+const includeID = document.getElementById("include-id");
+const changeID = document.getElementById("change-id");
+const idApply = document.getElementById("draft-id-apply");
+const idCancel = document.getElementById("draft-id-cancel");
+let identifierBusy = false;
+let idSettings = null;
+
+function showIdentifierError(message) {
+  idError.textContent = message;
+  idError.hidden = false;
+  idInput.setAttribute("aria-invalid", "true");
+  idError.focus();
+}
+
+async function applyIdentifier(value, operation = "identifier") {
+  if (!editor || identifierBusy) return false;
+  identifierBusy = true;
+  includeID.disabled = true;
+  changeID.disabled = true;
+  idInput.readOnly = true;
+  idApply.disabled = true;
+  idCancel.disabled = true;
+  try {
+    return await operate(operation, "", value);
+  } finally {
+    identifierBusy = false;
+    includeID.checked = includesId(editor.state);
+    includeID.disabled = false;
+    changeID.disabled = !includeID.checked;
+    idInput.readOnly = false;
+    idApply.disabled = false;
+    idCancel.disabled = false;
+  }
+}
+
+includeID.addEventListener("change", () => {
+  applyIdentifier("", "toggle_identifier");
+});
+changeID.addEventListener("click", () => {
+  idInput.value = draftId(editor.state) ?? "";
+  idInput.removeAttribute("aria-invalid");
+  idError.hidden = true;
+  idSettings = settingsPanel.matches(":popover-open") ? { scroll: settingsPanel.scrollTop } : null;
+  if (idSettings) settingsPanel.hidePopover();
+  idDialog.showModal();
+  idInput.focus();
+  idInput.select();
+});
+idDialog.addEventListener("close", () => {
+  if (idSettings && !wideLayout.matches) {
+    settingsPanel.showPopover();
+    settingsPanel.scrollTop = idSettings.scroll;
+  }
+  idSettings = null;
+  changeID.focus({ preventScroll: true });
+});
+idDialog.addEventListener("cancel", event => {
+  if (identifierBusy) event.preventDefault();
+});
+idCancel.addEventListener("click", () => idDialog.close("cancel"));
+idInput.addEventListener("input", () => {
+  idInput.removeAttribute("aria-invalid");
+  idError.hidden = true;
+});
+document.getElementById("draft-id-form").addEventListener("submit", async event => {
+  event.preventDefault();
+  if (identifierBusy) return;
+  if (!validTreestampId(idInput.value)) {
+    showIdentifierError("Enter one or more ASCII letters, digits, dots, underscores, or hyphens.");
+    return;
+  }
+  idError.hidden = true;
+  idInput.removeAttribute("aria-invalid");
+  if (await applyIdentifier(idInput.value)) idDialog.close("apply");
+});
+
+function loadExample(name, { fresh = false, id, state } = {}) {
   restoreIncoming();
   placement.cancel();
+  if (openingDialog.open) openingDialog.close();
   if (controller) controller.abort();
   controller = null;
   generation += 1;
   editingSession += 1;
   queue = Promise.resolve(true);
   reveal.checked = false;
-  render(structuredClone(EXAMPLES[name]), true);
+  const example = structuredClone(EXAMPLES[name]);
+  if (fresh || id !== undefined || state) {
+    const identity = state ? draftId(state) : fresh ? generateTreestampId() : id;
+    if (state) example.state = structuredClone(state);
+    else {
+      example.state.draft_id = identity;
+      example.state.initial_id = identity;
+    }
+    if (identity !== null) {
+      example.state.source.id = identity;
+      example.permalink += `&id=${encodeURIComponent(identity)}`;
+      if (includesId(example.state)) example.region = example.region.replace("<!-- treestamp:config\n", `<!-- treestamp:config\nid = "${identity}"\n`);
+    }
+  }
+  render(example, true);
   entryFlow.hide(true);
   setBusy(false, true);
 }
@@ -1017,7 +1151,17 @@ Object.entries(tabs).forEach(([name, tab]) => {
 
 // Permalinks: /owner/repo or /owner/repo@sha, settings in the query, curation in the fragment.
 function exampleAt(address) {
-  return Object.entries(EXAMPLES).find(([, data]) => addressFor(data.permalink, data.state, window.location.origin) === address);
+  const exact = Object.entries(EXAMPLES).find(([, data]) => addressFor(data.permalink, data.state, window.location.origin) === address);
+  if (exact) return exact;
+  const target = new URL(address, window.location.origin);
+  const saved = parseRoute(target.pathname, target.hash)?.saved;
+  if (!saved?.source || !sourceQueryMatches(target.searchParams, saved.source)) return null;
+  target.searchParams.delete("id");
+  const example = Object.entries(EXAMPLES).find(([, data]) => {
+    const original = new URL(data.permalink, window.location.origin);
+    return target.pathname + target.search === original.pathname + original.search && isPristineExampleState(saved, data.state);
+  });
+  return example ? [...example, saved] : null;
 }
 
 (function boot() {
@@ -1036,7 +1180,7 @@ function exampleAt(address) {
   const address = window.location.pathname + window.location.search + window.location.hash;
   const example = exampleAt(address);
   if (example) {
-    loadExample(example[0]);
+    loadExample(example[0], { state: example[2] });
     return;
   }
   if (!route) {
@@ -1068,12 +1212,12 @@ function exampleAt(address) {
   };
   if (saved) {
     const values = sha ? capturedValues(saved) : null;
-    if (!values) {
+    if (!values || !sourceQueryMatches(query, saved.source)) {
       showError("This link does not contain a valid captured editing session.", "Open the repository to create a new treestamp.", null);
       return;
     }
     editor = { owner, repo, ref: sha, root: saved.source.root, document: saved.source.document, state: saved, rows: [], loaded: false };
-    setValues(values);
+    setValues({ ...values, id: saved.source.id || "" });
     operate("restore");
     return;
   }

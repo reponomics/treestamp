@@ -11,7 +11,6 @@ from hypothesis import assume, event, given
 from hypothesis import strategies as st
 
 from treestamp.document import (
-    _BOUNDARY,
     END_MARKER,
     START_MARKER,
     Document,
@@ -19,6 +18,7 @@ from treestamp.document import (
     prepare_content,
     render_region,
 )
+from treestamp.document_regions import _BOUNDARY
 from treestamp.errors import MarkerError
 from treestamp.model import (
     KIND_DIR,
@@ -65,6 +65,7 @@ class Model:
     show_counts: bool
     attribution: bool
     align_annotations: bool = False
+    identifier: str | None = None
     nodes: list[tuple[str, GeneratedEntry]] = field(compare=False, default_factory=list)
 
     def __post_init__(self) -> None:
@@ -129,7 +130,7 @@ class Model:
             self.attribution,
             self.align_annotations,
         )
-        return Document(tree, settings, self.hidden())
+        return Document(tree, settings, self.hidden(), self.identifier)
 
     def facts(self) -> list[Fact]:
         rows: list[Fact] = [
@@ -182,6 +183,7 @@ def _assert_matches(document: Document, model: Model) -> None:
     assert document_facts(document) == model.facts()
     assert document.settings == model.expected_settings()
     assert document.hidden == model.hidden()
+    assert document.id == model.identifier
 
 
 _positive = st.integers(1, 99)
@@ -243,6 +245,12 @@ def models(draw: st.DrawFn) -> Model:
         show_counts=show_counts,
         attribution=draw(st.booleans()),
         align_annotations=draw(st.booleans()),
+        identifier=draw(
+            st.one_of(
+                st.none(),
+                st.from_regex(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,15}", fullmatch=True),
+            )
+        ),
     )
 
 

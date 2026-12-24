@@ -22,7 +22,19 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
     from typing import TextIO
 
+    from treestamp.cli_inputs import LoadedSource
+
 COMMANDS = ("new", "load", "update", "check", "export", "help")
+
+
+def _id_argument(parser: argparse.ArgumentParser, *, child: bool = False) -> None:
+    parser.add_argument(
+        "--id",
+        dest="treestamp_id",
+        metavar="ID",
+        default=argparse.SUPPRESS if child else None,
+        help="treestamp identity (new: name the draft; otherwise select a region)",
+    )
 
 
 def _print_argument(parser: argparse.ArgumentParser, *, child: bool = False) -> None:
@@ -65,6 +77,11 @@ def _editor_commands(
             ),
         )
         _print_argument(child, child=True)
+        _id_argument(child, child=True)
+        if creating:
+            child.add_argument(
+                "--no-id", action="store_true", help="create an anonymous treestamp"
+            )
 
 
 def _maintenance_commands(
@@ -90,6 +107,7 @@ def _maintenance_commands(
             nargs="?",
             help="document path (default: README.md in the current directory)",
         )
+        _id_argument(child, child=True)
         if not checking:
             child.add_argument(
                 "--skip-notes-transfer",
@@ -102,6 +120,7 @@ def _export_parser(
     commands: argparse._SubParsersAction[argparse.ArgumentParser],
 ) -> None:
     child = commands.add_parser("export", help="export a separate treestamp artifact")
+    _id_argument(child, child=True)
     child.add_argument(
         "--load", metavar="DOCUMENT", help="source document (default: README.md)"
     )
@@ -143,8 +162,9 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--version", action="version", version=f"treestamp {version('treestamp')}"
     )
-    parser.set_defaults(path=None)
+    parser.set_defaults(path=None, no_id=False)
     _print_argument(parser)
+    _id_argument(parser)
     commands = parser.add_subparsers(dest="command")
     _editor_commands(commands)
     _maintenance_commands(commands)
@@ -157,7 +177,8 @@ def _parser() -> argparse.ArgumentParser:
 
 
 def _maintain(args: argparse.Namespace) -> int:
-    source = read_source(args.document)
+    source = read_source(args.document, treestamp_id=args.treestamp_id)
+    _source_diagnostics(source)
     result = prepare_maintenance(source, check=args.command == "check")
     assert source.saved is not None
     if result.unmatched:
@@ -200,7 +221,12 @@ def _validate_export_options(args: argparse.Namespace) -> None:
 
 def _export(args: argparse.Namespace) -> int:
     _validate_export_options(args)
-    source = read_source(args.load, allow_absent=args.load is None)
+    source = read_source(
+        args.load,
+        allow_absent=args.load is None,
+        treestamp_id=args.treestamp_id,
+    )
+    _source_diagnostics(source)
     editor = source.editor() if source.document is not None else new_editor(None)
     reconciliation = editor.state.reconciliation
     if reconciliation is not None and reconciliation.remaining:
@@ -240,10 +266,15 @@ def _export(args: argparse.Namespace) -> int:
 
 def _explore(args: argparse.Namespace) -> int:
     if args.command == "new":
-        editor = new_editor(args.path)
+        editor = new_editor(args.path, treestamp_id=args.treestamp_id, no_id=args.no_id)
     else:
-        source = read_source(args.path, allow_absent=args.command is None)
+        source = read_source(
+            args.path,
+            allow_absent=args.command is None,
+            treestamp_id=args.treestamp_id,
+        )
         if source.document is not None and args.print_output:
+            _source_diagnostics(source)
             _emit(source.region_text())
             return 0
         editor = source.editor() if source.document is not None else new_editor(None)
@@ -255,6 +286,12 @@ def _explore(args: argparse.Namespace) -> int:
     if explore(editor):
         _emit(editor.region_text())
     return 0
+
+
+def _source_diagnostics(source: LoadedSource) -> None:
+    if source.artifact is not None:
+        for warning in source.artifact.warnings:
+            _diagnostic(warning)
 
 
 def _terminal_text(text: str, stream: TextIO) -> str:
@@ -286,10 +323,18 @@ def _diagnostic(text: str) -> None:
     print(_terminal_text(f"treestamp: {text}", sys.stderr), file=sys.stderr)
 
 
+def _validate_selection_options(
+    parser: argparse.ArgumentParser, args: argparse.Namespace
+) -> None:
+    if args.no_id and args.treestamp_id is not None:
+        parser.error("--id and --no-id are mutually exclusive")
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     try:
         parser = _parser()
         args = parser.parse_args(argv)
+        _validate_selection_options(parser, args)
         if args.command == "help":
             target = [args.help_command] if args.help_command else []
             parser.parse_args([*target, "--help"])
