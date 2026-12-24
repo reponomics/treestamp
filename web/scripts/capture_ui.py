@@ -227,6 +227,14 @@ def show_placement_tree(page: Page) -> None:
     visible(page, "#workspace")
 
 
+def show_loaded_metadata(page: Page) -> None:
+    page.locator("#placement-finish").click()
+    page.locator("#placement-dialog").wait_for(state="hidden")
+    visible(page, "#rows .row")
+    show_settings(page)
+    page.locator("#tree-id").scroll_into_view_if_needed()
+
+
 def show_expired_draft(page: Page, url: str) -> None:
     """Restore the saved example against an unavailable snapshot."""
     pattern = "**/api/op"
@@ -249,6 +257,62 @@ def show_expired_draft(page: Page, url: str) -> None:
         visible(page, "#entry-error")
     finally:
         page.unroute(pattern)
+
+
+def show_named_folder(page: Page, repo: str) -> None:
+    show_picker(page, repo)
+    page.locator('.source-row[data-path="docs"] .source-name').click()
+    page.locator("#source-id-options summary").click()
+    page.locator("#source-id").fill("docs-overview")
+
+
+def show_named_tree(page: Page) -> None:
+    page.locator("#source-create").click()
+    visible(page, "#workspace")
+    visible(page, "#rows .row")
+
+
+def show_id_metadata(page: Page) -> None:
+    page.locator("#tab-editor").click()
+    show_settings(page)
+    page.locator("#tree-id").scroll_into_view_if_needed()
+    visible(page, "#tree-id")
+
+
+def show_id_dialog(page: Page) -> None:
+    page.locator("#change-id").click()
+    visible(page, "#id-dialog")
+
+
+def show_id_disabled(page: Page) -> None:
+    page.locator("#draft-id-cancel").click()
+    with page.expect_response(lambda response: response.url.endswith("/api/op")):
+        page.locator("#include-id").uncheck()
+    page.locator("#tree-id").scroll_into_view_if_needed()
+    visible(page, "#tree-id")
+
+
+def show_long_id(page: Page) -> None:
+    with page.expect_response(lambda response: response.url.endswith("/api/op")):
+        page.locator("#include-id").check()
+    page.locator("#change-id").click()
+    page.locator("#draft-id").fill(
+        "documentation-architecture-and-maintenance-overview"
+    )
+    with page.expect_response(lambda response: response.url.endswith("/api/op")):
+        page.locator("#draft-id-apply").click()
+    page.locator("#id-dialog").wait_for(state="hidden")
+    page.locator("#change-id").scroll_into_view_if_needed()
+
+
+def show_opening_notice(page: Page, url: str, repo: str) -> None:
+    page.goto(f"{url}/{repo}?document=multiple.md", wait_until="domcontentloaded")
+    visible(page, "#opening-dialog")
+
+
+def close_opening_notice(page: Page) -> None:
+    page.locator("#opening-dialog button").click()
+    visible(page, "#rows .row")
 
 
 def capture_profile(
@@ -288,7 +352,17 @@ def capture_profile(
         ("picker-file", lambda: select_document(page)),
         ("failed-load", lambda: show_load_error(page)),
         ("placement-tree", lambda: show_placement_tree(page)),
+        ("loaded-metadata", lambda: show_loaded_metadata(page)),
         ("expired-draft", lambda: show_expired_draft(page, args.url)),
+        ("picker-named", lambda: show_named_folder(page, args.repo)),
+        ("named-tree", lambda: show_named_tree(page)),
+        ("named-markdown", lambda: show_markdown(page)),
+        ("id-metadata", lambda: show_id_metadata(page)),
+        ("id-dialog", lambda: show_id_dialog(page)),
+        ("id-disabled", lambda: show_id_disabled(page)),
+        ("id-long", lambda: show_long_id(page)),
+        ("opening-notice", lambda: show_opening_notice(page, args.url, args.repo)),
+        ("opening-accepted", lambda: close_opening_notice(page)),
     ]
     if name == "phone":
         actions.insert(1, ("welcome-narrow", lambda: show_welcome(page, args.url)))

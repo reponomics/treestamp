@@ -86,7 +86,7 @@ The service in `web/src/treestamp_web/` adapts the core package to HTTP:
 | `links.py` | Parses user-entered repository links into a validated owner, name, and ref |
 | `github.py` | GitHub REST client with response-size caps, timeouts, and a shared request budget |
 | `cache.py` | Temporary in-memory snapshot retention (one hour, renewed by successful edits) |
-| `preview.py` | Opens and edits a document against one snapshot |
+| `preview.py`, `envelope.py`, `source_selection.py` | Opens and edits a document against one snapshot |
 | `export.py` | Stateless bounded SVG generation from a complete textual region and validated preferences |
 | `svg_work.py` | Export rendering thread, admission, and render-time budget |
 | `limits.py` | Per-client token-bucket rate limits, held in process memory |
@@ -122,11 +122,13 @@ The CLI exposes source creation, document loading and extraction, read-only comp
 
 ### Document format
 
-The [README](../README.md#3-add-it-to-your-readme) shows a complete region and describes its markers, drawing styles, and annotations. A document contains exactly one region. Generated textual output uses a code fence with Unicode, ASCII (`ascii`), or ASCII plus (`ascii-plus`) branches; these choices do not change the encoding of filenames. Markdown-list output and legacy list documents are no longer supported. A recognized list document fails explicitly on load rather than being treated as an absent treestamp. Bare tree rows remain usable by the internal tree codec; an unfenced root-only document is rejected as the former list representation.
+The [README](../README.md#3-add-it-to-your-readme) shows a complete region and describes its markers, drawing styles, and annotations. Text documents may contain several named or anonymous regions. The optional TOML `id` is editable metadata for selection within a document. See [Multiple treestamps](cli-reference.md#multiple-treestamps) for naming and selection rules. Generated textual output uses a code fence with Unicode, ASCII (`ascii`), or ASCII plus (`ascii-plus`) branches; these choices do not change the encoding of filenames. Markdown-list output and legacy list documents are no longer supported. A recognized list document fails explicitly on load rather than being treated as an absent treestamp. Bare tree rows remain usable by the internal tree codec; an unfenced root-only document is rejected as the former list representation.
 
-The optional config comment holds TOML keys generated only when needed: `root`, the repository-relative subtree the tree displays (default `.`); `hidden`, the repository-relative paths of hidden entries; `special_paths`, records pairing a printed row number with the full path of an entry whose own name contains [reserved row syntax](special-path-resolution.md#reserved-syntax-in-filenames); and `align_annotations`, a boolean that defaults to false. Equivalent authored configuration may include explicit defaults. Other keys are rejected. Annotations follow a fixed `  # ` delimiter.
+The optional config comment holds TOML keys generated only when needed: `id`, the document-local name; `root`, the repository-relative subtree the tree displays (default `.`); `hidden`, the repository-relative paths of hidden entries; `special_paths`, records pairing a printed row number with the full path of an entry whose own name contains [reserved row syntax](special-path-resolution.md#reserved-syntax-in-filenames); and `align_annotations`, a boolean that defaults to false. Equivalent authored configuration may include explicit defaults. Other keys are rejected. Annotations follow a fixed `  # ` delimiter.
 
 With `align_annotations = true`, only annotated rows receive padding, placing their delimiters after the widest visible row head, including indentation, symlink targets, and counts. Filenames and annotation text are preserved. Text columns count combining marks as zero, East Asian wide/fullwidth characters as two, and other characters as one. SVG annotations share a column.
+
+Region scanning validates marker boundaries and ignores fenced examples outside regions. Unqualified loads currently fall back to the first region; this is not a stable selection contract. Editors explain multi-region fallback on opening without retaining that notice in saved sessions. ID selection requires readable sibling identities and one unique match. The captured source region remains separate from the editable output ID. Writes replace only that region and check the whole captured file for changes. New or changed nonempty IDs require a provably collision-free destination; unchanged IDs and clearing tolerate unrelated naming problems. Insertion also checks that the new region is recognized at its actual position. Explicit selectors never fall back to another region or a fresh tree.
 
 New regions have one blank line after the start marker, between configuration and tree, and before the end marker. Existing regions retain zero or one blank line independently at each applicable boundary. Configuration text is retained while its validated TOML values are unchanged and its text is UTF-8, regardless of wrapping, comments, or quoting. Changed configuration, or configuration whose retained text contains non-UTF-8 bytes, is regenerated from validated values, dropping its comments, with short arrays inline and longer arrays compactly wrapped at an 80-character target. This shared normalization keeps configuration semantics and surrounding Markdown bytes intact, and applies to both editors. Individual entries are never split; the target is not a validation limit.
 
@@ -134,7 +136,7 @@ New regions have one blank line after the start marker, between configuration an
 
 The optional attribution footer is disabled by default. When present, the exact line `Maintained with [treestamp](https://github.com/reponomics/treestamp)` follows the closing code fence, separated by a blank line, before the end marker. The parser infers the attribution setting from this line, so it survives loading and maintenance without an additional config key. Session state carries the boolean `attribution` setting; older states that omit it default to false.
 
-[Resolve special filenames by row](special-path-resolution.md) specifies the `special_paths` record format, how rows are numbered, and how registrations are validated. Manual tree edits are supported only for annotation text; treestamp owns filenames, structure, and metadata values. Equivalent TOML formatting and the supported boundary spacing may be changed by users or formatters without changing those values.
+[Resolve special filenames by row](special-path-resolution.md) specifies the `special_paths` record format, how rows are numbered, and how registrations are validated. Manual tree edits are supported only for annotation text; treestamp owns filenames, structure, and generated path metadata. Equivalent TOML formatting and the supported boundary spacing may be changed by users or formatters without changing those values.
 
 ### SVG artifacts
 
@@ -159,14 +161,16 @@ The browser application uses these endpoints. They exist to serve that applicati
 | `GET /` | None | The browser application |
 | `GET /{owner}/{repo}` | A repository owner and name in the path | The browser application, which then opens that repository |
 | `GET /api/browse` | Repository `url` | Source entries for selecting a root folder or document |
-| `GET /api/preview` | Query parameters `url`, or `owner` and `repo`; optional `ref` (a commit id), `root`, `document` | A preview: repository, resolved commit and tree, settings, rendered tree and region, display rows, warnings, permalink, and state envelope |
+| `GET /api/preview` | Query parameters `url`, or `owner` and `repo`; optional `ref` (a commit id), `root`, `document`, `id`, and creation-only `no_id` | A preview: repository, resolved commit and tree, settings, rendered tree and region, display rows, warnings, permalink, and state envelope |
 | `POST /api/preview` | The same fields as a JSON object | The same as `GET` |
-| `POST /api/op` | JSON with `owner`, `repo`, `ref` (a 40-character commit id), `root`, `document`, `state` (the envelope), `op` (`type` plus `path` or `text`), and `reveal` | An updated preview |
+| `POST /api/op` | JSON with `owner`, `repo`, `ref` (a 40-character commit id), `root`, `document`, optional captured `id` and `region`, `state` (the envelope), `op` (`type` plus `path` or `text`), and `reveal` | An updated preview |
 | `POST /api/placement` | Captured source and opening `state`, bounded `decisions`, browsing `expanded` paths, and `reveal` | Provisional placement state and destination rows |
 | `POST /api/export/svg` | Complete textual `region`, `text_style`, `show_counts`, graphical `style`, optional `icons` | Complete Adaptive/Light/Dark SVG variants |
 | `GET /healthz` | None | Liveness, versions, build commit, credential type, last observed GitHub budget, and cache statistics |
 
-The state envelope carries the curation (expanded and hidden paths, annotations, and settings), the source it was created from, a document baseline (the text region for Markdown or metadata-only SVG), optional SVG appearance, an optional `initial_curation` baseline, and a revision counter. The browser sends the latest envelope with current presentation settings and the requested operation. Operation types:
+The source envelope retains the opening ID and, for multiple regions, a one-based `region` locator bound to the pinned document and baseline. Anonymous sources omit `id`. Mutable `draft_id` is separate; `include_id` controls emission without clearing that value, and `initial_id` records the opening value for Discard. Explicit null means anonymous. Renaming changes exported metadata without changing the source selector or baseline. Captured URLs select the source region and carry unsaved metadata in state.
+
+The state envelope carries the curation (expanded and hidden paths, annotations, and settings), the source it was created from, current and initial IDs, a document baseline (the text region for Markdown or metadata-only SVG), optional SVG appearance, an optional `initial_curation` baseline, and a revision counter. The browser sends the latest envelope with current presentation settings and the requested operation. Operation types:
 
 | Type | Effect |
 | --- | --- |
@@ -174,8 +178,12 @@ The state envelope carries the curation (expanded and hidden paths, annotations,
 | `hide`, `unhide` | Hide or show the entry at `path` |
 | `unhide_all` | Show all hidden entries |
 | `annotate` | Set the annotation of `path` to `text`; empty text removes it |
+| `identifier` | Set the draft ID to `text`; empty text clears it |
+| `toggle_identifier` | Toggle output inclusion, retaining the ID; assign one on the first enable for an anonymous draft |
 | `present` | Re-render with the settings in the state, such as drawing style or counts |
 | `restore` | Re-render a captured session without counting as an edit |
-| `reset` | Restore `initial_curation`, captured after note placement, against the same snapshot |
+| `reset` | Restore `initial_curation`, captured after note placement, and the opening ID against the same snapshot |
+
+Opening may acquire missing symlink blobs by immutable object ID; edits and restoration use cached data. Cached provenance enforces the captured region locator.
 
 `reveal` controls whether display rows include hidden entries; it does not change the printed tree. Request bodies are limited to 256 KiB. Errors return a JSON object with a stable `code` and a message, using `400`, `404`, `409`, `410`, `413`, `422`, `429` (with `Retry-After`), `503`, or `504`.

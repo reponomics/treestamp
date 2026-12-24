@@ -2,20 +2,76 @@
 
 from __future__ import annotations
 
-import json
-import os
 import re
 import stat
-import tempfile
-import tomllib
 from dataclasses import dataclass, replace
-from pathlib import Path
-from typing import Literal, overload
+from typing import TYPE_CHECKING, Literal, overload
 
 from treestamp.codec import detect_style, parse_tree, render_tree_with_paths
+from treestamp.document_format import (
+    _array_text,
+    _metadata,
+    _path_literal,
+    _quote,
+    _Spacing,
+)
+from treestamp.document_io import (
+    DocumentSnapshot as DocumentSnapshot,
+)
+from treestamp.document_io import (
+    PreparedWrite as PreparedWrite,
+)
+from treestamp.document_io import (
+    _check_expected as _check_expected,
+)
+from treestamp.document_io import (
+    _read_snapshot as _read_snapshot,
+)
+from treestamp.document_io import (
+    insertion_point,
+)
+from treestamp.document_io import (
+    prepare_text_insertion as prepare_text_insertion,
+)
+from treestamp.document_io import (
+    publish_write as publish_write,
+)
+from treestamp.document_io import (
+    read_insertion_document as read_insertion_document,
+)
+from treestamp.document_regions import (
+    CONFIG_START as CONFIG_START,
+)
+from treestamp.document_regions import (
+    END_MARKER as END_MARKER,
+)
+from treestamp.document_regions import (
+    START_MARKER as START_MARKER,
+)
+from treestamp.document_regions import (
+    _split_metadata,
+    _trim_blank_lines,
+    scan_regions,
+    select_region,
+)
+from treestamp.document_regions import (
+    generate_treestamp_id as generate_treestamp_id,
+)
+from treestamp.document_regions import (
+    resolve_region_index as resolve_region_index,
+)
+from treestamp.document_regions import (
+    validate_id_change as validate_id_change,
+)
+from treestamp.document_regions import (
+    validate_treestamp_id as validate_treestamp_id,
+)
 from treestamp.errors import MarkerError
-from treestamp.gitio import checked_path, document_path
-from treestamp.model import Node, Settings, read_path_value, tree_path
+from treestamp.gitio import checked_path
+from treestamp.model import Node, Settings, tree_path
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 
 @dataclass(frozen=True)
@@ -23,212 +79,15 @@ class Document:
     tree: Node
     settings: Settings = Settings()
     hidden: frozenset[str] = frozenset()
+    id: str | None = None
+
+    def __post_init__(self) -> None:
+        validate_treestamp_id(self.id)
 
 
-class _FenceTracker:
-    def __init__(self) -> None:
-        self.char = ""
-        self.length = 0
-
-    def update(self, line: str) -> bool:
-        match = re.match(r"^ {0,3}(`{3,}|~{3,})(.*)$", line)
-        if self.char:
-            if (
-                match
-                and match[1][0] == self.char
-                and len(match[1]) >= self.length
-                and not match[2].strip()
-            ):
-                self.char = ""
-            return True
-        if match:
-            self.char, self.length = match[1][0], len(match[1])
-            return True
-        return False
-
-
-START_MARKER = "<!-- treestamp:start -->"
-END_MARKER = "<!-- treestamp:end -->"
-CONFIG_START = "<!-- treestamp:config"
 ATTRIBUTION_URL = "https://github.com/reponomics/treestamp"
 ATTRIBUTION = f"Maintained with [treestamp]({ATTRIBUTION_URL})"
 DEFAULT_DOCUMENT_FILE = "README.md"
-_BOUNDARY = re.compile(r"^[ \t]*<!--[ \t]*treestamp:(?:start|end)")
-
-
-@dataclass(frozen=True)
-class DocumentSnapshot:
-    path: Path
-    content: bytes
-
-
-@dataclass(frozen=True)
-class PreparedWrite:
-    path: Path
-    content: bytes
-    previous: DocumentSnapshot | None
-    create: bool
-    mode: int | None
-    repository: Path | None = None
-
-
-@dataclass
-class _Region:
-    start: int | None = None
-    end: int | None = None
-    eol: bytes = b"\n"
-
-    def accept(self, kind: str, offset: int, line: bytes, location: str) -> None:
-        if kind == START_MARKER:
-            if self.start is not None:
-                raise MarkerError(
-                    "expected exactly one pair; duplicate or nested start marker",
-                    location=location,
-                )
-            self.start = offset + len(line)
-            self.eol = b"\r\n" if line.endswith(b"\r\n") else b"\n"
-        else:
-            if self.start is None or self.end is not None:
-                raise MarkerError(
-                    "unmatched or misordered end marker", location=location
-                )
-            self.end = offset
-
-
-def _line_body(line: bytes, offset: int) -> str:
-    body = line.rstrip(b"\r\n").decode("utf-8", "surrogateescape")
-    return body.removeprefix("\ufeff") if offset == 0 else body
-
-
-def _marker_kind(body: str, location: str) -> str | None:
-    if not _BOUNDARY.match(body):
-        return None
-    if body.startswith((" ", "\t")):
-        raise MarkerError(
-            "treestamp boundary markers must not be indented", location=location
-        )
-    kind = body.rstrip()
-    if kind not in (START_MARKER, END_MARKER):
-        raise MarkerError("malformed treestamp boundary marker", location=location)
-    return kind
-
-
-def _find_region(content: bytes, location: str) -> _Region | None:
-    """Ignore fenced examples outside the pair; its old interior stays opaque."""
-    region, fences = _Region(), _FenceTracker()
-    offset = 0
-    for line in content.splitlines(keepends=True):
-        body = _line_body(line, offset)
-        interior = region.start is not None and region.end is None
-        if interior or not fences.update(body):
-            kind = _marker_kind(body, location)
-            if kind is not None:
-                region.accept(kind, offset, line, location)
-        offset += len(line)
-    if region.start is None:
-        return None
-    if region.end is None:
-        raise MarkerError(
-            "unmatched start marker; missing end marker", location=location
-        )
-    return region
-
-
-def extract_region(content: bytes, *, location: str = "<memory>") -> bytes:
-    """Return the exact managed region, including boundary lines and their endings."""
-    region = _find_region(content, location)
-    if region is None:
-        raise MarkerError("document has no treestamp marker pair", location=location)
-    assert region.start is not None and region.end is not None
-    start = content.rfind(b"\n", 0, region.start - 1) + 1
-    end = content.find(b"\n", region.end)
-    return content[start:] if end == -1 else content[start : end + 1]
-
-
-def _read_snapshot(
-    path: Path, *, allow_missing: bool = False
-) -> DocumentSnapshot | None:
-    path = checked_path(path)
-    try:
-        mode = path.stat().st_mode
-    except FileNotFoundError:
-        if allow_missing:
-            return None
-        raise MarkerError("document does not exist", location=str(path)) from None
-    if not stat.S_ISREG(mode):
-        raise MarkerError("document must be a regular file", location=str(path))
-    return DocumentSnapshot(path, path.read_bytes())
-
-
-def _path_array(value: object, key: str, root: str) -> frozenset[str]:
-    if not isinstance(value, list):
-        raise MarkerError(f"{key} must be an array of exact paths")
-    paths = [read_path_value(item) for item in value]
-    for path in paths:
-        tree_path(path, root)
-    if len(set(paths)) != len(paths):
-        raise MarkerError(f"{key} contains duplicate paths")
-    return frozenset(paths)
-
-
-def _special_path_record(item: object) -> tuple[int, object]:
-    if isinstance(item, str) or isinstance(item, dict) and set(item) == {"git_bytes"}:
-        raise MarkerError("legacy special_paths format; regenerate this treestamp")
-    if not isinstance(item, dict) or set(item) != {"row", "path"}:
-        raise MarkerError("each special_paths record must contain row and path")
-    row = item["row"]
-    if type(row) is not int or row <= 0:
-        raise MarkerError("special-path row must be a positive integer")
-    return row, item["path"]
-
-
-def _special_path_array(value: object) -> dict[int, str]:
-    if not isinstance(value, list):
-        raise MarkerError("special_paths must be an array of row/path records")
-    result: dict[int, str] = {}
-    for item in value:
-        row, path = _special_path_record(item)
-        if row in result:
-            raise MarkerError("special_paths contains duplicate rows")
-        result[row] = read_path_value(path)
-    return result
-
-
-def _metadata(text: str) -> tuple[Settings, frozenset[str], dict[int, str]]:
-    try:
-        values = tomllib.loads(text)
-    except RecursionError:
-        raise MarkerError("document metadata is nested too deeply") from None
-    except tomllib.TOMLDecodeError as exc:
-        raise MarkerError(f"invalid document metadata: {exc}") from exc
-    unknown = values.keys() - {"root", "hidden", "special_paths", "align_annotations"}
-    if unknown:
-        raise MarkerError(f"unknown document settings: {', '.join(sorted(unknown))}")
-    settings = Settings(
-        root=read_path_value(values.get("root", ".")),
-        align_annotations=values.get("align_annotations", False),
-    )
-    hidden = _path_array(values.get("hidden", []), "hidden", settings.root)
-    special = _special_path_array(values.get("special_paths", []))
-    return settings, hidden, special
-
-
-def _trim_blank_lines(text: str) -> str:
-    lines = text.split("\n")
-    while lines and not lines[-1].strip():
-        lines.pop()
-    return "\n".join(lines).lstrip()
-
-
-def _split_metadata(text: str) -> tuple[str, str]:
-    first, separator, rest = text.partition("\n")
-    if first.strip() != CONFIG_START or not separator:
-        raise MarkerError("malformed metadata wrapper")
-    payload, separator, tree = ("\n" + rest).partition("\n-->")
-    payload = payload.removeprefix("\n")
-    if not separator or "<!--" in payload or "-->" in payload:
-        raise MarkerError("invalid or unterminated metadata wrapper")
-    return payload, _trim_blank_lines(tree)
 
 
 def _unfence(text: str) -> str:
@@ -257,9 +116,10 @@ def _parse_interior(interior: bytes) -> Document:
     settings = Settings()
     hidden: frozenset[str] = frozenset()
     special: dict[int, str] = {}
+    identifier = None
     if text.startswith(CONFIG_START):
         payload, text = _split_metadata(text)
-        settings, hidden, special = _metadata(payload)
+        settings, hidden, special, identifier = _metadata(payload)
     text, attribution = _split_attribution(text)
     body = _unfence(text)
     style = detect_style(body, fenced=body != text)
@@ -280,7 +140,7 @@ def _parse_interior(interior: bytes) -> Document:
         show_counts=next(iter(visibility), True),
         attribution=attribution,
     )
-    document = Document(tree, settings, hidden)
+    document = Document(tree, settings, hidden, identifier)
     if normalized_hidden(document) != hidden:
         raise MarkerError("hidden paths require a printed expanded parent")
     return document
@@ -288,21 +148,38 @@ def _parse_interior(interior: bytes) -> Document:
 
 @overload
 def parse_document(
-    content: bytes, *, location: str = "<memory>", allow_absent: Literal[False] = False
+    content: bytes,
+    *,
+    location: str = "<memory>",
+    allow_absent: Literal[False] = False,
+    treestamp_id: str | None = None,
+    region_index: int | None = None,
 ) -> Document: ...
 
 
 @overload
 def parse_document(
-    content: bytes, *, location: str = "<memory>", allow_absent: bool
+    content: bytes,
+    *,
+    location: str = "<memory>",
+    allow_absent: bool,
+    treestamp_id: str | None = None,
+    region_index: int | None = None,
 ) -> Document | None: ...
 
 
 def parse_document(
-    content: bytes, *, location: str = "<memory>", allow_absent: bool = False
+    content: bytes,
+    *,
+    location: str = "<memory>",
+    allow_absent: bool = False,
+    treestamp_id: str | None = None,
+    region_index: int | None = None,
 ) -> Document | None:
     """Read once; optional loads allow absent regions, never empty or malformed ones."""
-    region = _find_region(content, location)
+    region = select_region(
+        content, location, treestamp_id=treestamp_id, region_index=region_index
+    )
     if region is None:
         if allow_absent:
             return None
@@ -311,34 +188,44 @@ def parse_document(
     return _parse_interior(interior)
 
 
+def extract_region(
+    content: bytes,
+    *,
+    location: str = "<memory>",
+    treestamp_id: str | None = None,
+    region_index: int | None = None,
+) -> bytes:
+    """Return exact bytes for one selected region, including its boundary lines."""
+    region = select_region(
+        content, location, treestamp_id=treestamp_id, region_index=region_index
+    )
+    if region is None:
+        raise MarkerError("document has no treestamp marker pair", location=location)
+    return content[region.marker_start : region.marker_end]
+
+
 def load_document(
-    path: Path, *, allow_absent: bool = False
+    path: Path,
+    *,
+    allow_absent: bool = False,
+    treestamp_id: str | None = None,
+    region_index: int | None = None,
 ) -> tuple[Document | None, DocumentSnapshot | None]:
-    snapshot = _read_snapshot(path, allow_missing=allow_absent)
+    validate_treestamp_id(treestamp_id)
+    snapshot = _read_snapshot(
+        path,
+        allow_missing=allow_absent and treestamp_id is None and region_index is None,
+    )
     if snapshot is None:
         return None, None
     document = parse_document(
-        snapshot.content, location=str(snapshot.path), allow_absent=allow_absent
+        snapshot.content,
+        location=str(snapshot.path),
+        allow_absent=allow_absent,
+        treestamp_id=treestamp_id,
+        region_index=region_index,
     )
     return document, snapshot
-
-
-def _quote(value: str) -> str:
-    return (
-        json.dumps(value, ensure_ascii=False)
-        .replace("\x7f", "\\u007f")
-        .replace("<", "\\u003c")
-        .replace(">", "\\u003e")
-    )
-
-
-def _path_literal(value: str) -> str:
-    try:
-        value.encode("utf-8")
-    except UnicodeEncodeError:
-        encoded = value.encode("utf-8", "surrogateescape").hex()
-        return f'{{git_bytes = "{encoded}"}}'
-    return _quote(value)
 
 
 def normalized_hidden(document: Document) -> frozenset[str]:
@@ -359,24 +246,10 @@ def normalized_hidden(document: Document) -> frozenset[str]:
     return frozenset(result)
 
 
-def _array_text(key: str, values: list[str]) -> str:
-    """Pack whole TOML values into lines with an 80-character target."""
-    inline = f"{key} = [{', '.join(values)}]"
-    if len(inline) <= 80:
-        return inline
-    rows = [f"{key} = ["]
-    line = "    "
-    for value in values:
-        entry = value + ","
-        if line.strip() and len(line) + 1 + len(entry) > 80:
-            rows.append(line)
-            line = "    "
-        line += (" " if line.strip() else "") + entry
-    return "\n".join([*rows, line, "]"])
-
-
 def _settings_text(document: Document, registered: dict[int, str]) -> str:
     rows = []
+    if document.id is not None:
+        rows.append(f"id = {_quote(document.id)}")
     if document.settings.root != ".":
         rows.append(f"root = {_path_literal(document.settings.root)}")
     if document.settings.align_annotations:
@@ -416,28 +289,6 @@ def _config_text(
         # Regenerate invalid destination config or non-UTF-8 retained comments.
         pass
     return generated
-
-
-@dataclass(frozen=True)
-class _Spacing:
-    """Optional blank lines at the three Markdown block boundaries."""
-
-    after_start: bool = True
-    after_config: bool = True
-    before_end: bool = True
-
-    @classmethod
-    def from_interior(cls, interior: bytes) -> _Spacing:
-        text = interior.decode("utf-8", "surrogateescape").replace("\r\n", "\n")
-        if not text.strip():
-            return cls()
-        metadata = text.lstrip("\n")
-        after_config = True
-        if metadata.startswith(CONFIG_START + "\n"):
-            _, separator, rest = metadata.partition("\n-->")
-            if separator:
-                after_config = rest.startswith("\n\n")
-        return cls(text.startswith("\n"), after_config, text.endswith("\n\n"))
 
 
 def render_interior(
@@ -498,6 +349,8 @@ def prepare_content(
     *,
     location: str = "<memory>",
     preserve_config_bytes: bool = False,
+    treestamp_id: str | None = None,
+    region_index: int | None = None,
 ) -> bytes:
     """Splice the rendered region into existing bytes, as a write would.
 
@@ -505,9 +358,16 @@ def prepare_content(
     line at each block boundary. Bytes outside the marker pair are untouched.
     Checks can retain non-UTF-8 bytes in equivalent configuration.
     """
-    region = _find_region(previous, location)
+    regions = scan_regions(previous, location)
+    region = select_region(
+        previous,
+        location,
+        treestamp_id=treestamp_id,
+        region_index=region_index,
+    )
     if region is None:
         raise MarkerError("document has no treestamp marker pair", location=location)
+    validate_id_change(previous, document.id, region_index=regions.index(region) + 1)
     old_interior = previous[region.start : region.end]
     spacing = _Spacing.from_interior(old_interior)
     interior = render_interior(
@@ -518,20 +378,9 @@ def prepare_content(
         preserve_config_bytes=preserve_config_bytes,
     ).encode("utf-8", "surrogateescape")
     interior = interior.replace(b"\n", region.eol)
-    return previous[: region.start] + interior + previous[region.end :]
-
-
-def _check_expected(
-    previous: DocumentSnapshot, expected: DocumentSnapshot | None
-) -> None:
-    if expected is None or checked_path(expected.path) != previous.path:
-        return
-    if expected.content != previous.content:
-        raise MarkerError(
-            "document changed since it was loaded or written; "
-            "load again before writing",
-            location=str(previous.path),
-        )
+    content = previous[: region.start] + interior + previous[region.end :]
+    scan_regions(content, location)
+    return content
 
 
 def prepare_write(
@@ -542,6 +391,8 @@ def prepare_write(
     expected: DocumentSnapshot | None = None,
     repository: Path | None = None,
     preserve_config_bytes: bool = False,
+    treestamp_id: str | None = None,
+    region_index: int | None = None,
 ) -> PreparedWrite:
     """Prepare complete bytes without loading any discarded destination config."""
     destination = checked_path(destination)
@@ -562,24 +413,11 @@ def prepare_write(
         previous.content,
         location=str(destination),
         preserve_config_bytes=preserve_config_bytes,
+        treestamp_id=treestamp_id,
+        region_index=region_index,
     )
     mode = stat.S_IMODE(destination.stat().st_mode)
     return PreparedWrite(destination, content, previous, False, mode, repository)
-
-
-def read_insertion_document(path: Path) -> DocumentSnapshot:
-    """Capture an existing text document without interpreting its Markdown."""
-    if path.suffix.lower() == ".svg":
-        raise MarkerError("Choose a text document; SVG insertion is not supported")
-    saved = _read_snapshot(path)
-    assert saved is not None
-    try:
-        text = saved.content.decode("utf-8-sig")
-    except UnicodeDecodeError as exc:
-        raise MarkerError("Choose a UTF-8 text document") from exc
-    if "\x00" in text:
-        raise MarkerError("Choose a text document; this file contains binary data")
-    return saved
 
 
 def prepare_insertion(
@@ -591,81 +429,21 @@ def prepare_insertion(
 ) -> PreparedWrite:
     """Insert before a zero-based source line, or after the last source line.
 
-    Preserve surrounding bytes and a UTF-8 BOM. Line selection deliberately does
-    not interpret fences or existing treestamp regions.
+    Preserve surrounding bytes and a UTF-8 BOM; validate the inserted region's
+    actual position and the resulting collection before publication.
     """
-    return prepare_text_insertion(
+    prepared = prepare_text_insertion(
         render_region(document), previous, line, repository=repository
     )
-
-
-def prepare_text_insertion(
-    text: str,
-    previous: DocumentSnapshot,
-    line: int,
-    *,
-    repository: Path,
-) -> PreparedWrite:
-    """Prepare a source-line insertion while preserving surrounding bytes."""
-    content = previous.content
-    bom = b"\xef\xbb\xbf" if content.startswith(b"\xef\xbb\xbf") else b""
-    body = content[len(bom) :]
-    lines = body.decode("utf-8").splitlines(keepends=True)
-    if not 0 <= line <= len(lines):
-        raise MarkerError("Insertion line is outside the document")
-    offset = len("".join(lines[:line]).encode("utf-8"))
-    prefix, suffix = body[:offset], body[offset:]
-    eol = b"\r\n" if b"\r\n" in body else b"\n"
-    region = text.encode("utf-8", "surrogateescape").replace(b"\n", eol)
-    separator = eol if prefix and not prefix.endswith(b"\n") else b""
-    mode = stat.S_IMODE(previous.path.stat().st_mode)
-    return PreparedWrite(
-        previous.path,
-        bom + prefix + separator + region + suffix,
-        previous,
-        False,
-        mode,
-        repository,
-    )
-
-
-def _check_current(prepared: PreparedWrite) -> None:
-    if prepared.repository is not None:
-        document_path(
-            prepared.repository, prepared.path.relative_to(prepared.repository)
-        )
-    current = _read_snapshot(prepared.path, allow_missing=True)
-    if prepared.create:
-        if current is not None:
-            raise MarkerError(
-                "file already exists; Create requires a new path",
-                location=str(prepared.path),
-            )
-    elif current != prepared.previous:
-        raise MarkerError(
-            "document changed after write preparation", location=str(prepared.path)
-        )
-
-
-def publish_write(prepared: PreparedWrite) -> DocumentSnapshot:
-    """Publish atomically after a best-effort conflict check, not a global FS lock."""
-    _check_current(prepared)
-    descriptor, temporary = tempfile.mkstemp(
-        prefix=".treestamp-", dir=prepared.path.parent
-    )
-    try:
-        with os.fdopen(descriptor, "wb") as stream:
-            stream.write(prepared.content)
-        if prepared.mode is not None:
-            os.chmod(temporary, prepared.mode)
-        _check_current(prepared)
-        if prepared.create:
-            os.link(temporary, prepared.path)
-        else:
-            os.replace(temporary, prepared.path)
-    finally:
-        Path(temporary).unlink(missing_ok=True)
-    return DocumentSnapshot(prepared.path, prepared.content)
+    regions = scan_regions(prepared.content, str(previous.path))
+    old_regions = scan_regions(previous.content, str(previous.path))
+    validate_id_change(previous.content, document.id)
+    if len(regions) != len(old_regions) + 1:
+        raise MarkerError("Inserted treestamp is not recognized at the selected line")
+    offset = insertion_point(previous.content, line).marker_start
+    if not any(region.marker_start == offset for region in regions):
+        raise MarkerError("Cannot insert a treestamp inside a fence or another region")
+    return prepared
 
 
 def write_document(
@@ -675,6 +453,8 @@ def write_document(
     create: bool = False,
     expected: DocumentSnapshot | None = None,
     repository: Path | None = None,
+    treestamp_id: str | None = None,
+    region_index: int | None = None,
 ) -> DocumentSnapshot:
     return publish_write(
         prepare_write(
@@ -683,5 +463,7 @@ def write_document(
             create=create,
             expected=expected,
             repository=repository,
+            treestamp_id=treestamp_id,
+            region_index=region_index,
         )
     )

@@ -51,6 +51,16 @@ def body(opened, decisions=None, **extra):
         "ref": opened.commit,
         "root": opened.root,
         "document": opened.document,
+        **(
+            {"region": opened.state["source"]["region"]}
+            if "region" in opened.state["source"]
+            else {}
+        ),
+        **(
+            {"id": opened.state["source"]["id"]}
+            if "id" in opened.state["source"]
+            else {}
+        ),
         "state": opened.state,
         "decisions": [] if decisions is None else decisions,
         **extra,

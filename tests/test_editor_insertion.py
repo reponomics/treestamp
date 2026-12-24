@@ -106,7 +106,7 @@ def test_insertion_conflict_retains_file_and_draft(editor: EditorController) -> 
 def test_publish_failure_does_not_adopt_document(
     editor: EditorController, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from treestamp import document
+    from treestamp import document_io
 
     path = editor.state.root / "guide.md"
     path.write_bytes(b"Original\n")
@@ -115,7 +115,7 @@ def test_publish_failure_does_not_adopt_document(
     def fail(source: str | Path, destination: str | Path) -> None:
         raise OSError("disk unavailable")
 
-    monkeypatch.setattr(document.os, "replace", fail)
+    monkeypatch.setattr(document_io.os, "replace", fail)
     with pytest.raises(OSError, match="disk unavailable"):
         editor.insert(saved, 0)
     assert path.read_bytes() == saved.content

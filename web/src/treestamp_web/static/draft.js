@@ -1,6 +1,6 @@
 // One accepted editing session for a short return journey in this browser.
 // Snapshot availability still belongs to the service; this is not a backup.
-import { isDisplayableSession, parseRoute, valuesFromQuery } from "./logic.js";
+import { isDisplayableSession, parseRoute, valuesFromQuery, sourceQueryMatches } from "./logic.js";
 
 export const DRAFT_KEY = "treestamp.current-draft";
 const LOCAL_ORIGIN = "https://treestamp.invalid";
@@ -22,6 +22,7 @@ function capturedRoute(address) {
   if (!isDisplayableSession(route?.saved)) return null;
   const source = route.saved.source;
   if (source.owner !== route.owner || source.repo !== route.repo || source.commit !== route.sha) return null;
+  if (!sourceQueryMatches(url.searchParams, source)) return null;
   return route;
 }
 

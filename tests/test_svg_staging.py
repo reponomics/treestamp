@@ -29,6 +29,7 @@ def operation(editor: EditorController, path: str = "tree.svg") -> SvgStaging:
 
 def test_update_adds_only_export_and_preserves_all_curation(repo: Repo) -> None:
     editor = make_editor(repo)
+    editor.set_identifier("staged-tree")
     session = editor.state.session
     session.set_annotation("src/pkg/leaf", "remembered under collapsed directory")
     session.collapse("src/pkg")

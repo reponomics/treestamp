@@ -21,6 +21,8 @@ function requestBody(initial, decisions, expanded, reveal) {
   return {
     owner: initial.repository.owner, repo: initial.repository.name,
     ref: initial.ref.commit, root: initial.root, document: initial.document,
+    ...(initial.state.source.id ? { id: initial.state.source.id } : {}),
+    ...(initial.state.source.region ? { region: initial.state.source.region } : {}),
     state: initial.state, decisions, expanded, reveal,
   };
 }

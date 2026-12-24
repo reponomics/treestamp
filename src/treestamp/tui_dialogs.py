@@ -5,11 +5,13 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, ClassVar
 
 from textual.binding import Binding
-from textual.containers import Horizontal, Vertical
+from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.screen import ModalScreen
 from textual.widgets import Button, Input, Label, Static, TextArea
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from textual.app import ComposeResult
     from textual.binding import BindingType
 
@@ -62,6 +64,80 @@ class PromptScreen(ModalScreen[str | None]):
             self.action_cancel()
 
     def action_cancel(self) -> None:
+        self.dismiss(None)
+
+
+class IdentifierScreen(PromptScreen):
+    """Edit metadata explicitly; generating a candidate does not apply it."""
+
+    def __init__(
+        self,
+        title: str,
+        value: str = "",
+        *,
+        description: str = "",
+        generate: Callable[[], str],
+    ) -> None:
+        super().__init__(title, value, description=description)
+        self.generate = generate
+
+    def on_mount(self) -> None:
+        self.query_one("#prompt-actions").mount(
+            Button("Assign ID", id="identifier-assign"), before=0
+        )
+        super().on_mount()
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        if event.button.id == "identifier-assign":
+            from treestamp.errors import MarkerError
+
+            event.stop()
+            event.prevent_default()
+            try:
+                candidate = self.generate()
+            except MarkerError as exc:
+                self.query_one("#prompt-description", Static).update(str(exc))
+                return
+            field = self.query_one(Input)
+            field.value = candidate
+            field.focus()
+            field.cursor_position = len(field.value)
+
+
+class NoticeScreen(ModalScreen[None]):
+    """Acknowledge opening information before any note-transfer workflow."""
+
+    BINDINGS: ClassVar[list[BindingType]] = [
+        Binding("escape,enter", "close", "Close"),
+    ]
+    DEFAULT_CSS = """
+    NoticeScreen { align: center middle; }
+    .notice-panel { width: 90%; max-width: 90; height: 90%; max-height: 20;
+                    padding: 1 2; border: round $accent; background: $surface; }
+    .notice-panel Label { text-style: bold; margin-bottom: 1; }
+    #notice-body { height: 1fr; }
+    #notice-close { height: 1; min-width: 8; border: none; margin-top: 1; }
+    """
+
+    def __init__(self, message: str) -> None:
+        super().__init__()
+        self.message = message
+
+    def compose(self) -> ComposeResult:
+        with Vertical(classes="notice-panel"):
+            yield Label("Treestamp selection", markup=False)
+            with VerticalScroll(id="notice-body"):
+                yield Static(self.message, markup=False, id="opening-notice")
+            yield Button("Close", id="notice-close")
+
+    def on_mount(self) -> None:
+        self.query_one(Button).focus()
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        event.stop()
+        self.action_close()
+
+    def action_close(self) -> None:
         self.dismiss(None)
 
 

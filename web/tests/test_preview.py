@@ -61,6 +61,16 @@ def op(
                     "ref": previous.commit,
                     "root": previous.root,
                     "document": previous.document,
+                    **(
+                        {"region": previous.state["source"]["region"]}
+                        if "region" in previous.state["source"]
+                        else {}
+                    ),
+                    **(
+                        {"id": previous.state["source"]["id"]}
+                        if "id" in previous.state["source"]
+                        else {}
+                    ),
                     "state": previous.state,
                     "reveal": reveal,
                     "op": {"type": kind, "path": path, "text": text},
@@ -180,7 +190,10 @@ def test_new_uses_depth_one_all_children_and_full_counts(fake: FakeGitHub) -> No
     assert "other.txt" not in result.tree and result.loaded is False and result.dirty
     assert result.state["curation"]["hidden"] == []
     assert result.notice is None and result.warnings == []
-    assert result.permalink(None) == f"/o/r@{result.commit}?root=."
+    assert (
+        result.permalink(None)
+        == f"/o/r@{result.commit}?root=.&document=&id={result.state['source']['id']}"
+    )
     assert result.permalink("https://x.test/").startswith("https://x.test/o/r@")
     assert result.to_dict(None)["repository"]["default_branch"] == "main"
 
@@ -189,6 +202,7 @@ def test_branch_link_notice(fake: FakeGitHub) -> None:
     service, _ = service_for(fake)
     result = preview(service, url="https://github.com/o/r/blob/main/README.md")
     assert result.repository.ref == "HEAD" and "ignored" in result.warnings[0]
+    assert result.opening_notice is None
 
 
 def test_open_updates_before_editing_and_keeps_baseline(
@@ -686,6 +700,7 @@ def test_byte_root_permalink_restores_exact_snapshot_state(
                     "ref": result.commit,
                     "root": state["source"]["root"],
                     "document": "",
+                    "id": state["source"]["id"],
                     "state": state,
                     "op": {"type": "restore"},
                 }

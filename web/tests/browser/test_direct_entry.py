@@ -41,12 +41,14 @@ def test_direct_create_opens_fresh_root_without_loading_readme(
             page.locator("#entry-create").click()
     expect(page.locator("#workspace")).to_be_visible()
     assert len(requests) == 1
-    assert requests[0].post_data_json == {
+    body = requests[0].post_data_json
+    prepared = response.value.json()
+    assert body == {
         "url": "fixture/repo",
         "root": ".",
         "document": "",
+        "id": prepared["state"]["source"]["id"],
     }
-    prepared = response.value.json()
     assert prepared["loaded"] is False
     assert prepared["document"] == ""
     assert prepared["root"] == "."

@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import re
 import stat
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Literal, overload
 
 from treestamp.document import (
@@ -20,6 +20,13 @@ from treestamp.document import (
     parse_document,
     prepare_content,
     prepare_write,
+    resolve_region_index,
+    validate_treestamp_id,
+)
+from treestamp.document_regions import (
+    identity_warnings,
+    scan_regions,
+    validate_region_index,
 )
 from treestamp.errors import MarkerError
 from treestamp.gitio import checked_path, document_path
@@ -49,43 +56,115 @@ class Artifact:
     format: ArtifactFormat = "markdown"
     appearance: SvgAppearance = _DEFAULT_APPEARANCE
     warnings: tuple[str, ...] = ()
+    region_index: int | None = field(default=None, compare=False)
+    opening_notice: str | None = field(default=None, compare=False)
 
     def __post_init__(self) -> None:
         if self.format not in ("markdown", "svg"):
             raise MarkerError(f"unsupported artifact format: {self.format!r}")
 
 
+def _opening_notice(
+    content: bytes, selector: str | None, ordinal: int | None
+) -> str | None:
+    if selector is not None or ordinal is not None or len(scan_regions(content)) < 2:
+        return None
+    return (
+        "Multiple treestamps found; opened the first without an ID selector. "
+        "Use a unique ID to select a specific treestamp."
+    )
+
+
 @overload
 def parse_artifact(
-    content: bytes, *, location: str = "<memory>", allow_absent: Literal[False] = False
+    content: bytes,
+    *,
+    location: str = "<memory>",
+    allow_absent: Literal[False] = False,
+    treestamp_id: str | None = None,
+    region_index: int | None = None,
 ) -> Artifact: ...
 
 
 @overload
 def parse_artifact(
-    content: bytes, *, location: str = "<memory>", allow_absent: bool
+    content: bytes,
+    *,
+    location: str = "<memory>",
+    allow_absent: bool,
+    treestamp_id: str | None = None,
+    region_index: int | None = None,
 ) -> Artifact | None: ...
 
 
 def parse_artifact(
-    content: bytes, *, location: str = "<memory>", allow_absent: bool = False
+    content: bytes,
+    *,
+    location: str = "<memory>",
+    allow_absent: bool = False,
+    treestamp_id: str | None = None,
+    region_index: int | None = None,
 ) -> Artifact | None:
     """Recognized malformed SVG must never become an absent Markdown region."""
+    validate_treestamp_id(treestamp_id)
+    ordinal = validate_region_index(region_index)
+    if ordinal is not None and treestamp_id is not None:
+        raise MarkerError("select by id or region index, not both")
     if location.lower().endswith(".svg") or _looks_like_svg(content):
         parsed = parse_svg(content)
-        return Artifact(parsed.document, "svg", parsed.appearance, parsed.warnings)
-    document = parse_document(content, location=location, allow_absent=allow_absent)
-    return Artifact(document) if document is not None else None
+        if ordinal not in (None, 1):
+            raise MarkerError("region index was not found", location=location)
+        if treestamp_id is not None and parsed.document.id != treestamp_id:
+            raise MarkerError(
+                f"treestamp id {treestamp_id!r} was not found", location=location
+            )
+        return Artifact(
+            parsed.document, "svg", parsed.appearance, parsed.warnings, region_index=1
+        )
+    document = parse_document(
+        content,
+        location=location,
+        allow_absent=allow_absent,
+        treestamp_id=treestamp_id,
+        region_index=ordinal,
+    )
+    return (
+        Artifact(
+            document,
+            warnings=identity_warnings(content),
+            opening_notice=_opening_notice(content, treestamp_id, ordinal),
+            region_index=resolve_region_index(
+                content,
+                treestamp_id=treestamp_id,
+                region_index=ordinal,
+                location=location,
+            ),
+        )
+        if document is not None
+        else None
+    )
 
 
 def load_artifact(
-    path: Path, *, allow_absent: bool = False
+    path: Path,
+    *,
+    allow_absent: bool = False,
+    treestamp_id: str | None = None,
+    region_index: int | None = None,
 ) -> tuple[Artifact | None, DocumentSnapshot | None]:
-    snapshot = _read_snapshot(path, allow_missing=allow_absent)
+    validate_treestamp_id(treestamp_id)
+    snapshot = _read_snapshot(
+        path,
+        allow_missing=allow_absent and treestamp_id is None and region_index is None,
+    )
     if snapshot is None:
         return None, None
     artifact = parse_artifact(
-        snapshot.content, location=str(snapshot.path), allow_absent=allow_absent
+        snapshot.content,
+        location=str(snapshot.path),
+        allow_absent=allow_absent,
+        treestamp_id=treestamp_id,
+        region_index=region_index,
     )
     return artifact, snapshot
 
@@ -107,7 +186,9 @@ def prepare_artifact_content(artifact: Artifact, previous: bytes) -> bytes:
             "utf-8"
         )
     document = artifact.document
-    return prepare_content(document, document.settings.root, previous)
+    return prepare_content(
+        document, document.settings.root, previous, region_index=artifact.region_index
+    )
 
 
 def prepare_artifact_write(
@@ -117,8 +198,17 @@ def prepare_artifact_write(
     expected: DocumentSnapshot | None = None,
     repository: Path | None = None,
     preserve_config_bytes: bool = False,
+    treestamp_id: str | None = None,
+    region_index: int | None = None,
 ) -> PreparedWrite:
     """Prepare a source update; cross-container conversion is an export operation."""
+    ordinal = (
+        region_index
+        if region_index is not None
+        else artifact.region_index
+        if treestamp_id is None
+        else None
+    )
     if artifact.format == "markdown":
         return prepare_write(
             artifact.document,
@@ -126,12 +216,19 @@ def prepare_artifact_write(
             expected=expected,
             repository=repository,
             preserve_config_bytes=preserve_config_bytes,
+            treestamp_id=treestamp_id,
+            region_index=ordinal,
         )
     destination = checked_path(destination)
     previous = _read_snapshot(destination)
     assert previous is not None
     _check_expected(previous, expected)
-    existing = parse_artifact(previous.content, location=str(destination))
+    existing = parse_artifact(
+        previous.content,
+        location=str(destination),
+        treestamp_id=treestamp_id,
+        region_index=ordinal,
+    )
     if existing.format != "svg":
         raise MarkerError("SVG source writes require a loaded SVG artifact")
     return PreparedWrite(
