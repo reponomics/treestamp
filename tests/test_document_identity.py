@@ -225,3 +225,19 @@ def test_fallback_notice_only_describes_an_unqualified_multi_region_open() -> No
     assert parse_artifact(content, region_index=1).opening_notice is None
     assert parse_artifact(packed(stamp("one"))).opening_notice is None
     assert parse_artifact(render_svg(stamp("one")).encode()).opening_notice is None
+
+
+def test_opening_guidance_defers_to_specific_identity_warnings() -> None:
+    clean = parse_artifact(packed(stamp("one"), stamp("two")))
+    duplicate = parse_artifact(packed(stamp("same"), stamp("same")))
+    broken = (
+        render_region(stamp("unknown")).encode().replace(b'id = "unknown"', b"id = [")
+    )
+    unreadable = parse_artifact(packed(stamp("one")) + broken)
+    assert clean.opening_notice is not None
+    assert "Use a unique ID" in clean.opening_notice
+    for artifact in (duplicate, unreadable):
+        assert artifact.warnings
+        assert artifact.opening_notice is not None
+        assert "opened the first" in artifact.opening_notice
+        assert "Use a unique ID" not in artifact.opening_notice

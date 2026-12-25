@@ -1,6 +1,9 @@
 <div align="center">
     <picture>
-        <img src="https://raw.githubusercontent.com/reponomics/treestamp/main/assets/TREESTAMP_BANNER_TITLE.png" alt="treestamp banner">
+      <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://raw.github.com/reponomics/treestamp/main/assets/BANNER_DARK.png">
+      <source media="(prefers-color-scheme: light)" srcset="https://raw.github.com/reponomics/treestamp/main/assets/BANNER_LIGHT.png">
+      <img alt="treestamp banner" src="https://raw.github.com/reponomics/treestamp/main/assets/BANNER_LIGHT.png">
     </picture>
 </div>
 
