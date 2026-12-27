@@ -2102,7 +2102,7 @@ wheels = [
 
 [[package]]
 name = "treestamp"
-version = "2.1.0"
+version = "2.2.0"
 source = { editable = "." }
 default-groups = ["build", "runtime-tools"]
 dependencies = [
@@ -2163,7 +2163,7 @@ runtime-tools = [
 
 [[package]]
 name = "treestamp-web"
-version = "2.1.0"
+version = "2.2.0"
 source = { editable = "web" }
 dependencies = [
     { name = "certifi" },
