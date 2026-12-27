@@ -65,14 +65,14 @@ class Artifact:
 
 
 def _opening_notice(
-    content: bytes, selector: str | None, ordinal: int | None
+    content: bytes, selector: str | None, ordinal: int | None, warnings: tuple[str, ...]
 ) -> str | None:
     if selector is not None or ordinal is not None or len(scan_regions(content)) < 2:
         return None
-    return (
-        "Multiple treestamps found; opened the first without an ID selector. "
-        "Use a unique ID to select a specific treestamp."
-    )
+    notice = "Multiple treestamps found; opened the first without an ID selector."
+    if not warnings:
+        notice += " Use a unique ID to select a specific treestamp."
+    return notice
 
 
 @overload
@@ -128,20 +128,19 @@ def parse_artifact(
         treestamp_id=treestamp_id,
         region_index=ordinal,
     )
-    return (
-        Artifact(
-            document,
-            warnings=identity_warnings(content),
-            opening_notice=_opening_notice(content, treestamp_id, ordinal),
-            region_index=resolve_region_index(
-                content,
-                treestamp_id=treestamp_id,
-                region_index=ordinal,
-                location=location,
-            ),
-        )
-        if document is not None
-        else None
+    if document is None:
+        return None
+    warnings = identity_warnings(content)
+    return Artifact(
+        document,
+        warnings=warnings,
+        opening_notice=_opening_notice(content, treestamp_id, ordinal, warnings),
+        region_index=resolve_region_index(
+            content,
+            treestamp_id=treestamp_id,
+            region_index=ordinal,
+            location=location,
+        ),
     )
 
 
