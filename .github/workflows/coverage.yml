@@ -54,7 +54,7 @@ jobs:
         # Writes web/coverage.xml, with paths relative to web/ (see codecov.yml).
         run: make web-cov COV_ARGS=--cov-report=xml
       - name: Upload core coverage
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
         with:
           files: coverage.xml
           disable_search: true
@@ -63,7 +63,7 @@ jobs:
           use_oidc: ${{ env.USE_OIDC }}
           fail_ci_if_error: true
       - name: Upload hosted editor coverage
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
         with:
           files: web/coverage.xml
           disable_search: true
